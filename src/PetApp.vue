@@ -1,22 +1,27 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import AppIcon from './components/AppIcon.vue';
+import CompactShelf from './components/CompactShelf.vue';
 import ImportSheet from './components/ImportSheet.vue';
 import ReleaseSheet from './components/ReleaseSheet.vue';
-import Rack from './components/Rack.vue';
 import SettingsSheet from './components/SettingsSheet.vue';
-import SkinDeckHost from './components/SkinDeckHost.vue';
-import TopBar from './components/TopBar.vue';
 import TrackSheet from './components/TrackSheet.vue';
-import AppIcon from './components/AppIcon.vue';
 import { errorMessage, isTauriRuntime, type AppBridge } from './core/bridge';
 import { mockBridge } from './core/mockBridge';
 import { buildDeckModel, PlayerEngine } from './core/player';
 import { clamp } from './core/palette';
 import { sfx, type SfxName } from './core/sfx';
 import { tauriBridge } from './core/tauriBridge';
-import type { AudioQuality, FormFamily, ImportOutcome, Release, Settings } from './core/types';
+import type {
+  AudioQuality,
+  FormFamily,
+  ImportOutcome,
+  PetWindowMode,
+  Release,
+  Settings,
+} from './core/types';
 import { DEFAULT_SETTINGS } from './core/types';
-import { cycleSkin, findSkin, skinsForFamily } from './skins';
+import { findSkin, skinsForFamily } from './skins';
 import { FAMILIES } from './skins/types';
 
 type PanelKind = 'import' | 'settings' | 'release' | 'tracks' | null;
@@ -49,9 +54,10 @@ const settings = reactive<Settings>({
 const releases = ref<Release[]>([]);
 const booting = ref(true);
 const bootError = ref('');
-const version = ref('0.1.0');
+const version = ref('0.2.0');
 const activePanel = ref<PanelKind>(null);
 const releasePanelId = ref<string | null>(null);
+
 const importBvid = ref('');
 const importMode = ref<ImportMode>('new');
 const importBusy = ref(false);
@@ -60,11 +66,18 @@ const releaseBusy = ref(false);
 const releaseError = ref('');
 const releaseAddBusy = ref(false);
 const releaseAddError = ref('');
+
+const shelfVisible = ref(false);
+const doorOpen = ref(false);
 const toasts = ref<ToastMessage[]>([]);
 const drag = ref<DragState | null>(null);
 let suppressClickUntil = 0;
+let suppressShelfClickUntil = 0;
 let toastSequence = 0;
 const toastTimers = new Map<number, number>();
+let shelfOpenTimer: number | null = null;
+let shelfCloseTimer: number | null = null;
+let shelfCursorTimer: number | null = null;
 
 const player = new PlayerEngine(bridge, {
   getQuality: () => settings.quality,
@@ -73,58 +86,64 @@ const player = new PlayerEngine(bridge, {
 const engineState = player.state;
 const model = computed(() => buildDeckModel(engineState));
 const loadedRelease = computed(() => engineState.release);
+const loadedReleaseId = computed(() => engineState.release?.id ?? null);
 const activeFamily = computed(() => settings.activeFamily);
-const activeSkin = computed(() => findSkin(settings.activeFamily, settings.skinByFamily[settings.activeFamily]));
-const familySkins = computed(() => skinsForFamily(settings.activeFamily));
-const currentFamily = computed(() => FAMILIES.find((item) => item.id === settings.activeFamily) ?? FAMILIES[0]);
+const activeSkin = computed(() =>
+  findSkin(settings.activeFamily, settings.skinByFamily[settings.activeFamily]),
+);
+const currentFamily = computed(
+  () => FAMILIES.find((family) => family.id === settings.activeFamily) ?? FAMILIES[0],
+);
 const releasePanel = computed(
   () => releases.value.find((release) => release.id === releasePanelId.value) ?? null,
 );
 const releaseIsLoaded = computed(
   () => Boolean(releasePanel.value && engineState.release?.id === releasePanel.value.id),
 );
-const showPlayerError = computed(
-  () => engineState.status === 'error' && Boolean(engineState.release),
+const needsDoor = computed(() => activeFamily.value !== 'vinyl');
+const shelfHasError = computed(() => engineState.status === 'error');
+const canEjectVinyl = computed(
+  () => activeFamily.value === 'vinyl' && Boolean(engineState.release),
 );
-const playerHasNoTracks = computed(() => (engineState.release?.tracks.length ?? 0) === 0);
-const ghostWidth = computed(() => {
-  switch (settings.activeFamily) {
-    case 'cd':
-      return 170;
-    case 'vinyl':
-      return 250;
-    default:
-      return 190;
-  }
-});
 const dragActive = computed(() => Boolean(drag.value?.active));
-const dropActive = computed(() => Boolean(drag.value?.active && drag.value.overDeck));
+const canDropIntoDeck = computed(() => activeFamily.value === 'vinyl' || doorOpen.value);
+const dropActive = computed(
+  () => Boolean(drag.value?.active && drag.value.overDeck && canDropIntoDeck.value),
+);
+const layoutMode = computed<PetWindowMode>(() =>
+  activePanel.value ? 'workspace' : shelfVisible.value ? 'shelf' : 'pet',
+);
+const deckKey = computed(() => `${activeSkin.value.id}:${loadedReleaseId.value ?? 'empty'}`);
 
 let settingsSaveTimer: number | null = null;
 let settingsSaveSeq = 0;
 let motorActive = false;
+let requestedWindowMode: PetWindowMode | null = null;
+let windowModeQueue: Promise<void> = Promise.resolve();
+let stopPlayerEvents: (() => void) | null = null;
 
 function cloneSettings(source: Settings): Settings {
-  return {
-    ...source,
-    skinByFamily: { ...source.skinByFamily },
-  };
+  return { ...source, skinByFamily: { ...source.skinByFamily } };
 }
 
 function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings {
   const base = DEFAULT_SETTINGS;
   const input = raw ?? {};
   const familyIds: FormFamily[] = ['cassette', 'cd', 'vinyl'];
-  const active: FormFamily =
+  const storedSkins: Partial<Record<FormFamily, string>> = input.skinByFamily ?? {};
+  const requestedActive =
     input.activeFamily && familyIds.includes(input.activeFamily)
       ? input.activeFamily
       : base.activeFamily;
-  const skinByFamily: Record<FormFamily, string> = {
-    ...base.skinByFamily,
-    ...(input.skinByFamily ?? {}),
-  };
+  const legacyActive =
+    Boolean(storedSkins[requestedActive]) &&
+    !skinsForFamily(requestedActive).some((skin) => skin.id === storedSkins[requestedActive]);
+  // v0.1.0 used invented skins. If the saved active model is gone, start on the
+  // classic tape player so the pet opens in its new default environment.
+  const active: FormFamily = legacyActive ? 'cassette' : requestedActive;
+  const skinByFamily: Record<FormFamily, string> = { ...base.skinByFamily };
   for (const family of familyIds) {
-    skinByFamily[family] = findSkin(family, skinByFamily[family]).id;
+    skinByFamily[family] = findSkin(family, storedSkins[family]).id;
   }
   const rawQuality = input.quality;
   const quality: AudioQuality =
@@ -137,7 +156,8 @@ function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings 
     volume: clamp(Number(input.volume ?? base.volume), 0, 1),
     quality,
     alwaysOnTop: input.alwaysOnTop ?? base.alwaysOnTop,
-    autoPlayOnDrop: input.autoPlayOnDrop ?? base.autoPlayOnDrop,
+    // Playback is always started by a physical gesture in the new pet flow.
+    autoPlayOnDrop: false,
     uiSounds: input.uiSounds ?? base.uiSounds,
   };
 }
@@ -145,7 +165,7 @@ function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings 
 function applySettings(next: Settings): void {
   const normalized = normalizeSettings(next);
   settings.activeFamily = normalized.activeFamily;
-  settings.skinByFamily = normalisedSkinMap(normalized);
+  settings.skinByFamily = { ...normalized.skinByFamily };
   settings.volume = normalized.volume;
   settings.quality = normalized.quality;
   settings.alwaysOnTop = normalized.alwaysOnTop;
@@ -153,8 +173,13 @@ function applySettings(next: Settings): void {
   settings.uiSounds = normalized.uiSounds;
 }
 
-function normalisedSkinMap(next: Settings): Record<FormFamily, string> {
-  return { ...next.skinByFamily };
+function handleBootstrapSettings(raw: Settings): void {
+  const normalized = normalizeSettings(raw);
+  const changed = JSON.stringify(normalized) !== JSON.stringify(raw);
+  applySettings(normalized);
+  if (changed) {
+    void bridge.saveSettings(cloneSettings(settings)).catch(() => undefined);
+  }
 }
 
 function scheduleSettingsSave(): void {
@@ -190,9 +215,25 @@ function applySettingsPatch(patch: Partial<Settings>): void {
   if (patch.volume !== undefined) settings.volume = clamp(patch.volume, 0, 1);
   if (patch.quality !== undefined) settings.quality = patch.quality;
   if (patch.alwaysOnTop !== undefined) settings.alwaysOnTop = patch.alwaysOnTop;
-  if (patch.autoPlayOnDrop !== undefined) settings.autoPlayOnDrop = patch.autoPlayOnDrop;
   if (patch.uiSounds !== undefined) settings.uiSounds = patch.uiSounds;
+  settings.autoPlayOnDrop = false;
   scheduleSettingsSave();
+}
+
+function requestWindowMode(mode: PetWindowMode): void {
+  if (requestedWindowMode === mode) return;
+  requestedWindowMode = mode;
+  windowModeQueue = windowModeQueue
+    .then(() => bridge.setPetWindowMode(mode))
+    .catch((error) => {
+      if (requestedWindowMode === mode) requestedWindowMode = null;
+      if (!booting.value) showToast(`窗口尺寸切换失败：${errorMessage(error)}`, 'error');
+    });
+}
+
+async function settleWindowMode(mode: PetWindowMode): Promise<void> {
+  requestWindowMode(mode);
+  await windowModeQueue;
 }
 
 function showToast(message: string, tone: ToastTone = 'info'): void {
@@ -217,50 +258,122 @@ function clearToastTimer(id: number): void {
   }
 }
 
-function upsertRelease(release: Release): void {
-  const index = releases.value.findIndex((item) => item.id === release.id);
-  if (index >= 0) releases.value[index] = release;
-  else releases.value.push(release);
-}
+/* ------------------------------------------------------------------ */
+/* Shelf visibility: hidden until hover / click, gone when pointer leaves
+/* ------------------------------------------------------------------ */
 
-async function upsertAndSync(release: Release): Promise<void> {
-  upsertRelease(release);
-  if (engineState.release?.id === release.id) {
-    await player.syncRelease(release);
+function clearShelfTimers(): void {
+  if (shelfOpenTimer !== null) {
+    window.clearTimeout(shelfOpenTimer);
+    shelfOpenTimer = null;
+  }
+  if (shelfCloseTimer !== null) {
+    window.clearTimeout(shelfCloseTimer);
+    shelfCloseTimer = null;
   }
 }
 
-function closePanel(): void {
-  activePanel.value = null;
-  flushSettingsSave();
+function stopShelfCursorPoll(): void {
+  if (shelfCursorTimer !== null) {
+    window.clearInterval(shelfCursorTimer);
+    shelfCursorTimer = null;
+  }
 }
 
-function openImport(): void {
-  importError.value = '';
-  importBvid.value = '';
-  importMode.value = 'new';
-  activePanel.value = 'import';
+function startShelfCursorPoll(): void {
+  if (shelfCursorTimer !== null) return;
+  // Transparent WebView2 windows on Windows do not always deliver pointerleave
+  // when the OS cursor exits the window. Poll the real cursor as a fallback so
+  // the shelf (and its 720×260 window footprint) can never get stuck open.
+  shelfCursorTimer = window.setInterval(async () => {
+    if (!shelfVisible.value || activePanel.value || drag.value?.active) return;
+    try {
+      const inside = await bridge.isCursorInsideWindow();
+      if (
+        !inside &&
+        shelfVisible.value &&
+        !activePanel.value &&
+        !drag.value?.active
+      ) {
+        shelfVisible.value = false;
+      }
+    } catch {
+      // pointerleave remains the primary path; polling is only a safety net.
+    }
+  }, 280);
 }
 
-function openSettings(): void {
-  activePanel.value = 'settings';
+function openShelf(): void {
+  if (activePanel.value) return;
+  clearShelfTimers();
+  shelfVisible.value = true;
 }
 
-function openRelease(release: Release): void {
-  releasePanelId.value = release.id;
-  releaseError.value = '';
-  releaseAddError.value = '';
-  activePanel.value = 'release';
+function closeShelf(): void {
+  clearShelfTimers();
+  if (!activePanel.value) shelfVisible.value = false;
 }
 
-function openTracks(): void {
-  if (!engineState.release) return;
-  activePanel.value = 'tracks';
+function scheduleShelfClose(): void {
+  if (shelfCloseTimer !== null) window.clearTimeout(shelfCloseTimer);
+  shelfCloseTimer = window.setTimeout(() => {
+    shelfCloseTimer = null;
+    if (!activePanel.value && !drag.value?.active) shelfVisible.value = false;
+  }, 300);
 }
 
-function handleBootstrapSettings(raw: Settings): void {
-  applySettings(normalizeSettings(raw));
+function onPetEnter(): void {
+  if (shelfCloseTimer !== null) {
+    window.clearTimeout(shelfCloseTimer);
+    shelfCloseTimer = null;
+  }
+  if (activePanel.value || shelfVisible.value) return;
+  if (shelfOpenTimer !== null) window.clearTimeout(shelfOpenTimer);
+  shelfOpenTimer = window.setTimeout(() => {
+    shelfOpenTimer = null;
+    if (!activePanel.value && !shelfVisible.value && !drag.value?.active) {
+      shelfVisible.value = true;
+    }
+  }, 480);
 }
+
+function onPetLeave(): void {
+  if (shelfOpenTimer !== null) {
+    window.clearTimeout(shelfOpenTimer);
+    shelfOpenTimer = null;
+  }
+  if (!shelfVisible.value || activePanel.value) return;
+  if (drag.value?.active) return;
+  scheduleShelfClose();
+}
+
+function onDeckClick(event: MouseEvent): void {
+  if (activePanel.value) return;
+  const now = performance.now();
+  if (now < suppressClickUntil || now < suppressShelfClickUntil) return;
+  const target = event.target as Element | null;
+  if (!target) return;
+  if (
+    target.closest(
+      'button, [role="button"], [role="slider"], [role="switch"], input, [data-no-shelf-open]',
+    )
+  ) {
+    return;
+  }
+  openShelf();
+}
+
+/* ------------------------------------------------------------------ */
+/* Window presentation
+/* ------------------------------------------------------------------ */
+
+function dragWindow(): void {
+  void bridge.startDrag().catch(() => undefined);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bootstrap / panels
+/* ------------------------------------------------------------------ */
 
 async function bootstrap(): Promise<void> {
   booting.value = true;
@@ -275,8 +388,7 @@ async function bootstrap(): Promise<void> {
     await nextTick();
     booting.value = false;
     await nextTick();
-    const showResult = bridge.showWindow();
-    void showResult.catch(() => undefined);
+    void bridge.showWindow().catch(() => undefined);
   } catch (error) {
     bootError.value = errorMessage(error);
     booting.value = false;
@@ -288,20 +400,71 @@ async function retryBootstrap(): Promise<void> {
   await bootstrap();
 }
 
+function clearShelfForPanel(): void {
+  clearShelfTimers();
+  shelfVisible.value = false;
+}
+
+function openPanel(kind: Exclude<PanelKind, null>): void {
+  clearShelfForPanel();
+  activePanel.value = kind;
+}
+
+function closePanel(): void {
+  activePanel.value = null;
+  clearShelfForPanel();
+  flushSettingsSave();
+}
+
+function openImport(): void {
+  importError.value = '';
+  importBvid.value = '';
+  importMode.value = 'new';
+  openPanel('import');
+}
+
+function openSettings(): void {
+  openPanel('settings');
+}
+
+function openRelease(release: Release): void {
+  releasePanelId.value = release.id;
+  releaseError.value = '';
+  releaseAddError.value = '';
+  openPanel('release');
+}
+
+function openTracks(): void {
+  if (!engineState.release) return;
+  openPanel('tracks');
+}
+
+/* ------------------------------------------------------------------ */
+/* Rack operations
+/* ------------------------------------------------------------------ */
+
+function upsertRelease(release: Release): void {
+  const index = releases.value.findIndex((item) => item.id === release.id);
+  if (index >= 0) releases.value[index] = release;
+  else releases.value.push(release);
+}
+
+async function upsertAndSync(release: Release): Promise<void> {
+  upsertRelease(release);
+  if (engineState.release?.id === release.id) {
+    await player.syncRelease(release);
+  }
+}
+
 function setFamily(family: FormFamily): void {
   if (family === settings.activeFamily) return;
   applySettingsPatch({ activeFamily: family });
 }
 
-function cycleModel(): void {
-  if (familySkins.value.length <= 1) return;
-  const next = cycleSkin(settings.activeFamily, settings.skinByFamily[settings.activeFamily]);
-  applySettingsPatch({
-    skinByFamily: {
-      ...settings.skinByFamily,
-      [settings.activeFamily]: next.id,
-    },
-  });
+function cycleFamily(): void {
+  const index = FAMILIES.findIndex((family) => family.id === settings.activeFamily);
+  const next = FAMILIES[(index + 1) % FAMILIES.length] ?? FAMILIES[0];
+  setFamily(next.id);
 }
 
 async function importRelease(): Promise<void> {
@@ -312,9 +475,7 @@ async function importRelease(): Promise<void> {
     let outcome: ImportOutcome;
     if (importMode.value === 'add') {
       const target = engineState.release;
-      if (!target) {
-        throw new Error('当前播放器里没有唱片，不能追加曲目。');
-      }
+      if (!target) throw new Error('当前播放器里没有唱片，不能追加曲目。');
       outcome = await bridge.importBvInto(target.id, importBvid.value);
       if (outcome.addedTracks === 0) {
         importError.value = '这个视频的曲目已经都在这张唱片里了。';
@@ -329,11 +490,11 @@ async function importRelease(): Promise<void> {
       if (outcome.duplicate) {
         showToast(`《${outcome.release.title}》已经在这张唱片架上了。`, 'info');
       } else {
-        showToast(`《${outcome.release.title}》已上架。把它拖到机器上播放。`, 'success');
+        showToast(`《${outcome.release.title}》已上架。打开舱门，把它拖进机器。`, 'success');
       }
     }
     importBvid.value = '';
-    activePanel.value = null;
+    closePanel();
   } catch (error) {
     importError.value = errorMessage(error);
   } finally {
@@ -448,12 +609,12 @@ async function deleteRelease(): Promise<void> {
   releaseError.value = '';
   try {
     if (engineState.release?.id === target.id) {
-      await ejectDeck(true);
+      await ejectCurrentMedia(true);
     }
     await bridge.deleteRelease(target.id);
     releases.value = releases.value.filter((release) => release.id !== target.id);
-    activePanel.value = null;
     releasePanelId.value = null;
+    closePanel();
     showToast(`《${target.title}》已从唱片架上取下。`, 'info');
   } catch (error) {
     releaseError.value = errorMessage(error);
@@ -462,51 +623,63 @@ async function deleteRelease(): Promise<void> {
   }
 }
 
-async function loadReleaseFromPanel(): Promise<void> {
-  const release = releasePanel.value;
-  if (!release) return;
-  activePanel.value = null;
-  releasePanelId.value = null;
-  await loadReleaseIntoDeck(release, true);
-}
+/* ------------------------------------------------------------------ */
+/* Playback and physical loading ritual
+/* ------------------------------------------------------------------ */
 
-async function ejectFromPanel(): Promise<void> {
-  activePanel.value = null;
-  await ejectDeck(true);
+function playSound(name: SfxName): void {
+  if (settings.uiSounds) sfx.play(name);
 }
 
 function playDropSound(): void {
   const sounds: Record<FormFamily, SfxName> = {
     cassette: 'insert',
     cd: 'servo',
-    vinyl: 'needle',
-  };
-  if (settings.uiSounds) sfx.play(sounds[settings.activeFamily]);
-}
-
-function playEjectSound(): void {
-  if (!settings.uiSounds) return;
-  const sounds: Record<FormFamily, SfxName> = {
-    cassette: 'eject',
-    cd: 'clunk',
     vinyl: 'clunk',
   };
-  sfx.play(sounds[settings.activeFamily]);
+  playSound(sounds[settings.activeFamily]);
 }
 
-async function loadReleaseIntoDeck(release: Release, autoPlay: boolean): Promise<void> {
-  activePanel.value = null;
-  playDropSound();
-  await player.loadRelease(release, { autoPlay });
-}
-
-async function ejectDeck(withSound = true): Promise<void> {
+async function ejectCurrentMedia(withSound = true): Promise<void> {
   if (!engineState.release) return;
-  if (withSound) playEjectSound();
+  if (withSound) playSound(activeFamily.value === 'cassette' ? 'eject' : 'clunk');
   await player.eject();
 }
 
+function onToggleDoor(): void {
+  if (!needsDoor.value) return;
+  if (doorOpen.value) {
+    doorOpen.value = false;
+    playSound('clunk');
+    return;
+  }
+  // Opening the compartment lifts the media out. Playback must be started
+  // again through the PLAY key after the next tape/CD has been inserted.
+  player.pause();
+  if (engineState.release) void player.eject();
+  doorOpen.value = true;
+  openShelf();
+  playSound(activeFamily.value === 'cassette' ? 'eject' : 'clunk');
+}
+
+async function insertReleaseIntoDeck(release: Release): Promise<void> {
+  if (needsDoor.value && !doorOpen.value) {
+    openShelf();
+    showToast(
+      activeFamily.value === 'cassette'
+        ? '先打开带舱，再把磁带放进去。'
+        : '先掀开上盖，再把光盘放进去。',
+      'info',
+    );
+    return;
+  }
+  playDropSound();
+  await player.loadRelease(release, { autoPlay: false });
+}
+
 function togglePlayback(): void {
+  if (!engineState.release) return;
+  if (needsDoor.value && doorOpen.value) return;
   void player.togglePlay();
 }
 
@@ -515,6 +688,7 @@ function pausePlayback(): void {
 }
 
 function scanStart(direction: -1 | 1): void {
+  if (needsDoor.value && doorOpen.value) return;
   player.scanStart(direction);
 }
 
@@ -523,73 +697,45 @@ function scanEnd(): void {
 }
 
 function nextTrack(): void {
+  if (needsDoor.value && doorOpen.value) return;
   void player.next();
 }
 
 function previousTrack(): void {
+  if (needsDoor.value && doorOpen.value) return;
   void player.previous();
 }
 
 function jumpToTrack(index: number): void {
   void player.jumpToTrack(index);
-  activePanel.value = null;
+  closePanel();
 }
 
 async function retryPlayer(): Promise<void> {
   if (!engineState.release) return;
+  if (needsDoor.value && doorOpen.value) return;
   await player.togglePlay();
 }
 
-function lockClickThrough(): void {
-  closePanel();
-  void (async () => {
-    await nextTick();
-    try {
-      const locked = await bridge.setClickThrough(true);
-      if (locked) {
-        showToast('鼠标穿透已锁定。按 Ctrl+Alt+L，或从托盘菜单恢复交互。', 'info');
-      }
-    } catch (error) {
-      showToast(`锁定鼠标穿透失败：${errorMessage(error)}`, 'error');
-    }
-  })();
+function onNeedleLift(): void {
+  suppressShelfClickUntil = performance.now() + 500;
+  player.pause();
 }
 
-async function hideWindow(): Promise<void> {
-  activePanel.value = null;
-  flushSettingsSave();
-  if (!isTauriRuntime()) {
-    showToast('当前是浏览器预览，无法收进托盘。', 'info');
+function onNeedleDrop(progress: number): void {
+  suppressShelfClickUntil = performance.now() + 500;
+  if (!engineState.release) return;
+  if (engineState.status === 'loading') {
+    showToast('唱片还在读取，稍等一下再落针。', 'info');
     return;
   }
-  try {
-    await bridge.hideWindow();
-  } catch (error) {
-    showToast(`收进托盘失败：${errorMessage(error)}`, 'error');
-  }
+  playSound('needle');
+  void player.cueToProgram(progress, true);
 }
 
-async function quitApp(): Promise<void> {
-  activePanel.value = null;
-  flushSettingsSave();
-  if (!isTauriRuntime()) {
-    showToast('当前是浏览器预览，无法退出应用。', 'info');
-    return;
-  }
-  try {
-    await bridge.quitApp();
-  } catch (error) {
-    showToast(`退出失败：${errorMessage(error)}`, 'error');
-  }
-}
-
-function dragWindow(): void {
-  void bridge.startDrag().catch(() => undefined);
-}
-
-function openReleaseFromSkin(): void {
-  if (engineState.release) openRelease(engineState.release);
-}
+/* ------------------------------------------------------------------ */
+/* Rack drag and drop
+/* ------------------------------------------------------------------ */
 
 function onRackItemPointerDown(release: Release, event: PointerEvent): void {
   if (event.button !== 0 || drag.value) return;
@@ -613,6 +759,14 @@ function onRackItemOpen(release: Release): void {
 function isOverDeck(x: number, y: number): boolean {
   const element = document.elementFromPoint(x, y);
   return Boolean(element?.closest('[data-drop-zone="deck"]'));
+}
+
+function scheduleShelfCloseAfterDrag(clientX: number, clientY: number): void {
+  const inside = Boolean(
+    document.elementFromPoint(clientX, clientY)?.closest('.pet-shell'),
+  );
+  if (inside) return;
+  if (shelfVisible.value && !activePanel.value) scheduleShelfClose();
 }
 
 function onWindowPointerMove(event: PointerEvent): void {
@@ -640,8 +794,9 @@ function onWindowPointerUp(event: PointerEvent): void {
   if (wasActive) {
     suppressClickUntil = performance.now() + 500;
     if (over) {
-      void loadReleaseIntoDeck(release, settings.autoPlayOnDrop);
+      void insertReleaseIntoDeck(release);
     }
+    scheduleShelfCloseAfterDrag(event.clientX, event.clientY);
   }
 }
 
@@ -650,6 +805,7 @@ function onWindowPointerCancel(event: PointerEvent): void {
   if (!session || session.pointerId !== event.pointerId) return;
   if (session.active) suppressClickUntil = performance.now() + 500;
   drag.value = null;
+  if (shelfVisible.value && !activePanel.value) scheduleShelfClose();
 }
 
 function onWindowBlur(): void {
@@ -666,6 +822,60 @@ function onGlobalPointerDown(event: PointerEvent): void {
   sfx.play('click');
 }
 
+/* ------------------------------------------------------------------ */
+/* Window actions
+/* ------------------------------------------------------------------ */
+
+async function collapseForNativeAction(): Promise<void> {
+  activePanel.value = null;
+  clearShelfForPanel();
+  flushSettingsSave();
+  await settleWindowMode('pet');
+}
+
+async function lockClickThrough(): Promise<void> {
+  await collapseForNativeAction();
+  await nextTick();
+  try {
+    const locked = await bridge.setClickThrough(true);
+    if (locked) {
+      showToast('鼠标穿透已锁定。按 Ctrl+Alt+L，或从托盘菜单恢复交互。', 'info');
+    }
+  } catch (error) {
+    showToast(`锁定鼠标穿透失败：${errorMessage(error)}`, 'error');
+  }
+}
+
+async function hideWindow(): Promise<void> {
+  await collapseForNativeAction();
+  if (!isTauriRuntime()) {
+    showToast('当前是浏览器预览，无法收进托盘。', 'info');
+    return;
+  }
+  try {
+    await bridge.hideWindow();
+  } catch (error) {
+    showToast(`收进托盘失败：${errorMessage(error)}`, 'error');
+  }
+}
+
+async function quitApp(): Promise<void> {
+  await collapseForNativeAction();
+  if (!isTauriRuntime()) {
+    showToast('当前是浏览器预览，无法退出应用。', 'info');
+    return;
+  }
+  try {
+    await bridge.quitApp();
+  } catch (error) {
+    showToast(`退出失败：${errorMessage(error)}`, 'error');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Watchers
+/* ------------------------------------------------------------------ */
+
 function syncMotor(): void {
   const shouldRun =
     engineState.status === 'scanning' &&
@@ -679,6 +889,13 @@ function syncMotor(): void {
     motorActive = false;
   }
 }
+
+watch(layoutMode, (mode) => requestWindowMode(mode), { immediate: true });
+
+watch(shelfVisible, (visible) => {
+  if (visible && !activePanel.value) startShelfCursorPoll();
+  else stopShelfCursorPoll();
+});
 
 watch(
   () => settings.volume,
@@ -694,8 +911,25 @@ watch(
 );
 
 watch(
+  () => settings.alwaysOnTop,
+  (enabled) => {
+    void bridge.setAlwaysOnTop(enabled).catch((error) => {
+      showToast(`设置置顶失败：${errorMessage(error)}`, 'error');
+    });
+  },
+);
+
+watch(
   () => settings.activeFamily,
-  () => syncMotor(),
+  (family, previous) => {
+    if (!previous || family === previous) return;
+    doorOpen.value = false;
+    if (engineState.release) {
+      player.pause();
+      void player.eject();
+    }
+    syncMotor();
+  },
 );
 
 watch(
@@ -709,22 +943,11 @@ watch(
 );
 
 watch(
-  () => settings.alwaysOnTop,
-  (enabled) => {
-    void bridge.setAlwaysOnTop(enabled).catch((error) => {
-      showToast(`设置置顶失败：${errorMessage(error)}`, 'error');
-    });
-  },
-);
-
-watch(
   () => engineState.release,
   (release) => {
-    if (!release && activePanel.value === 'tracks') activePanel.value = null;
+    if (!release && activePanel.value === 'tracks') closePanel();
   },
 );
-
-let stopPlayerEvents: (() => void) | null = null;
 
 onMounted(() => {
   window.addEventListener('pointermove', onWindowPointerMove, { passive: false });
@@ -737,6 +960,8 @@ onMounted(() => {
       showToast('没有自动开始播放。按一下机器上的 PLAY / 播放键。', 'warn');
     } else if (event === 'ended') {
       if (settings.uiSounds) sfx.play('end');
+    } else if (event === 'error') {
+      showToast(engineState.error || '音频暂时无法读取。', 'error');
     }
   });
   void bootstrap();
@@ -750,6 +975,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onGlobalPointerDown, true);
   stopPlayerEvents?.();
   stopPlayerEvents = null;
+  clearShelfTimers();
+  stopShelfCursorPoll();
   for (const timer of toastTimers.values()) window.clearTimeout(timer);
   toastTimers.clear();
   if (settingsSaveTimer !== null) window.clearTimeout(settingsSaveTimer);
@@ -758,27 +985,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="spindle-app" :class="`form-${settings.activeFamily}`">
+  <div
+    class="spindle-app"
+    :class="[`layout-${layoutMode}`, `form-${settings.activeFamily}`]"
+  >
     <template v-if="booting">
-      <div class="boot-screen">
-        <div class="boot-mark" aria-hidden="true">
-          <span class="boot-record"></span>
-          <span class="boot-spindle"></span>
+      <div class="pet-boot">
+        <div class="pet-boot-mark" aria-hidden="true">
+          <span></span>
         </div>
-        <span class="boot-brand">SPINDLE</span>
-        <span class="boot-caption">STARTING THE MOTOR</span>
+        <span class="pet-boot-brand">SPINDLE</span>
       </div>
     </template>
 
     <template v-else-if="bootError">
-      <div class="boot-error-screen">
-        <div class="boot-error-card" role="alert">
-          <span class="boot-error-eyebrow">SPINDLE · SERVICE NOTE</span>
+      <div class="pet-boot-error">
+        <div class="pet-error-card" role="alert">
+          <span class="pet-error-eyebrow">SPINDLE</span>
           <h1>机器没能启动</h1>
           <p>{{ bootError }}</p>
-          <div class="boot-error-actions">
+          <div class="pet-error-actions">
             <button type="button" class="primary-button" @click="retryBootstrap">
-              <AppIcon name="refresh" :size="15" />
+              <AppIcon name="refresh" :size="14" />
               再试一次
             </button>
             <button type="button" class="ghost-button" @click="quitApp">退出</button>
@@ -788,77 +1016,59 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-      <div class="app-frame">
-        <TopBar
-          :active-family="activeFamily"
-          :skins="familySkins"
-          :active-skin="activeSkin"
-          :busy="importBusy"
-          @select-family="setFamily"
-          @cycle-skin="cycleModel"
-          @import="openImport"
-          @settings="openSettings"
-          @drag-window="dragWindow"
-        />
-
-        <main class="workspace">
-          <Rack
+      <div
+        v-if="!activePanel"
+        class="pet-shell"
+        @pointerenter="onPetEnter"
+        @pointerleave="onPetLeave"
+      >
+        <div v-if="shelfVisible" class="shelf-wrap">
+          <CompactShelf
             :releases="releases"
-            :family="settings.activeFamily"
             :skin="activeSkin"
-            :loaded-release-id="engineState.release?.id ?? null"
+            :loaded-release-id="loadedReleaseId"
             :dragging-release-id="dragActive ? drag?.release.id ?? null : null"
             :busy="importBusy"
+            :error="shelfHasError"
+            :can-eject="canEjectVinyl"
             @import="openImport"
             @item-open="onRackItemOpen"
             @item-pointerdown="onRackItemPointerDown"
+            @mode-cycle="cycleFamily"
+            @tracks="openTracks"
+            @settings="openSettings"
+            @retry="retryPlayer"
+            @eject="ejectCurrentMedia()"
+            @drag-window="dragWindow"
           />
+        </div>
 
-          <section class="stage" :aria-label="`${currentFamily.label} 播放区`">
-            <SkinDeckHost
-              :key="activeSkin.id"
-              :skin="activeSkin"
-              :model="model"
-              :drag-armed="dragActive"
-              :drop-active="dropActive"
-              @toggle="togglePlayback"
-              @pause="pausePlayback"
-              @eject="ejectDeck"
-              @next="nextTrack"
-              @previous="previousTrack"
-              @scan-start="scanStart"
-              @scan-end="scanEnd"
-              @open-tracks="openTracks"
-            />
-
-            <Transition name="slip">
-              <div v-if="showPlayerError" class="player-error-slip" role="alert">
-                <span class="slip-mark" aria-hidden="true">
-                  <AppIcon name="alert" :size="18" />
-                </span>
-                <div class="slip-copy">
-                  <strong>机器卡住了</strong>
-                  <p>{{ engineState.error || '音频暂时无法读取。' }}</p>
-                </div>
-                <div class="slip-actions">
-                  <button
-                    v-if="!playerHasNoTracks"
-                    type="button"
-                    class="ghost-button slip-button"
-                    @click="retryPlayer"
-                  >
-                    <AppIcon name="refresh" :size="14" />
-                    重试
-                  </button>
-                  <button type="button" class="ghost-button slip-button" @click="ejectDeck()">
-                    <AppIcon name="eject" :size="14" />
-                    弹出
-                  </button>
-                </div>
-              </div>
-            </Transition>
-          </section>
-        </main>
+        <section
+          class="deck-stage"
+          :class="{ 'is-drop-armed': dropActive }"
+          :aria-label="`${currentFamily.label} 播放机`"
+          data-drop-zone="deck"
+          @click="onDeckClick"
+        >
+          <component
+            :is="activeSkin.deck"
+            :key="deckKey"
+            :model="model"
+            :door-open="doorOpen"
+            interactive
+            @toggle="togglePlayback"
+            @pause="pausePlayback"
+            @toggle-door="onToggleDoor"
+            @eject="ejectCurrentMedia()"
+            @next="nextTrack"
+            @previous="previousTrack"
+            @scan-start="scanStart"
+            @scan-end="scanEnd"
+            @open-tracks="openTracks"
+            @needle-drop="onNeedleDrop"
+            @needle-lift="onNeedleLift"
+          />
+        </section>
       </div>
 
       <ImportSheet
@@ -899,8 +1109,6 @@ onBeforeUnmount(() => {
         @clear-add-error="clearReleaseAddError"
         @remove-track="removeReleaseTrack"
         @move-track="moveReleaseTrack"
-        @load="loadReleaseFromPanel"
-        @eject="ejectFromPanel"
         @delete="deleteRelease"
       />
 
@@ -919,7 +1127,7 @@ onBeforeUnmount(() => {
           class="drag-ghost"
           :style="{ transform: `translate3d(${drag.clientX}px, ${drag.clientY}px, 0)` }"
         >
-          <div class="drag-ghost-item" :style="{ width: `${ghostWidth}px` }">
+          <div class="drag-ghost-item" :style="{ width: '130px' }">
             <component
               :is="activeSkin.rackItem"
               :release="drag.release"
@@ -950,236 +1158,137 @@ onBeforeUnmount(() => {
 <style scoped>
 .spindle-app {
   position: relative;
-  width: 1200px;
-  height: 720px;
+  width: 100vw;
+  height: 100vh;
   overflow: hidden;
   color: var(--cream);
   background: transparent;
 }
 
-.app-frame {
+.pet-shell {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 20px 16px;
-}
-
-.workspace {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: stretch;
-  gap: 20px;
-}
-
-.stage {
-  position: relative;
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.player-error-slip {
-  position: absolute;
-  z-index: 12;
-  right: 4px;
-  bottom: 38px;
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  width: 372px;
-  padding: 13px 14px 13px 12px;
-  color: #332317;
-  border: 1px solid rgba(72, 46, 25, 0.32);
-  border-radius: 4px;
-  background:
-    linear-gradient(115deg, rgba(255, 255, 255, 0.3), transparent 38%),
-    url('/textures/paper.png') center / cover,
-    #e8d9c0;
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45), 0 4px 10px rgba(0, 0, 0, 0.28);
-  transform: rotate(-0.6deg);
+.layout-shelf .pet-shell {
+  gap: 20px;
+  padding: 10px;
 }
 
-.player-error-slip::before {
+.shelf-wrap {
+  width: 280px;
+  height: 240px;
+  flex: none;
+}
+
+.deck-stage {
+  position: relative;
+  width: 400px;
+  height: 240px;
+  flex: none;
+}
+
+.deck-stage.is-drop-armed::after {
   content: '';
   position: absolute;
-  top: -9px;
-  left: 50%;
-  width: 78px;
-  height: 18px;
-  transform: translateX(-50%) rotate(1.4deg);
-  background: rgba(223, 203, 166, 0.8);
-  box-shadow: 0 1px 2px rgba(74, 46, 20, 0.2);
-  opacity: 0.9;
+  inset: 8px;
+  pointer-events: none;
+  border: 1px solid rgba(236, 211, 154, 0.45);
+  border-radius: 14px;
+  box-shadow: 0 0 22px rgba(236, 211, 154, 0.14);
 }
 
-.slip-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  margin-top: 2px;
-  border-radius: 50%;
-  background: #a84422;
-  color: #fff0dd;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-
-.slip-copy {
+.pet-boot,
+.pet-boot-error {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
 }
 
-.slip-copy strong {
+.pet-boot-mark {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 3px, rgba(242, 231, 213, 0.13) 3px 4px),
+    radial-gradient(circle at 50% 50%, var(--orange) 0 15%, var(--cream-dim) 16% 19%, #18120e 20% 100%);
+  border: 1px solid rgba(242, 231, 213, 0.24);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  animation: pet-boot-turn 3.2s linear infinite;
+}
+
+.pet-boot-brand {
+  margin-top: 14px;
+  color: var(--cream-strong);
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 600;
-  line-height: 1;
+  letter-spacing: 0.16em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-.slip-copy p {
-  margin: 0;
-  color: rgba(51, 34, 21, 0.65);
-  font-size: 10.5px;
-  line-height: 1.55;
-}
-
-.slip-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex: none;
-}
-
-.slip-button {
-  min-height: 28px;
-  padding: 0 9px;
-  font-size: 9.5px;
-}
-
-.slip-enter-active,
-.slip-leave-active {
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.slip-enter-from,
-.slip-leave-to {
-  opacity: 0;
-  transform: translateY(8px) rotate(-0.6deg);
-}
-
-.boot-screen,
-.boot-error-screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(ellipse at 50% 45%, rgba(24, 18, 13, 0.5), transparent 62%);
-}
-
-.boot-mark {
-  position: relative;
-  width: 118px;
-  height: 118px;
-  animation: boot-turn 3.6s linear infinite;
-}
-
-.boot-record {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background:
-    repeating-radial-gradient(circle at 50% 50%, transparent 0 6px, rgba(242, 231, 213, 0.12) 6px 7px),
-    radial-gradient(circle at 50% 50%, #e65b33 0 13%, #d2bf9c 14% 16%, #1c1612 17% 100%);
-  border: 1px solid rgba(242, 231, 213, 0.22);
-  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-}
-
-.boot-spindle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #17110d;
-  transform: translate(-50%, -50%);
-  box-shadow: inset 0 0 0 3px #d5c3a1;
-}
-
-.boot-brand {
-  margin-top: 26px;
-  font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: 0.17em;
-  color: var(--cream-strong);
-}
-
-.boot-caption {
-  margin-top: 9px;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.26em;
-  color: rgba(242, 231, 213, 0.44);
-}
-
-.boot-error-card {
-  width: 480px;
-  padding: 28px 30px 26px;
+.pet-error-card {
+  width: 330px;
+  padding: 18px 20px 16px;
   color: #332317;
   border: 1px solid rgba(65, 42, 23, 0.34);
-  border-radius: 4px;
+  border-radius: 5px;
   background:
     linear-gradient(115deg, rgba(255, 255, 255, 0.3), transparent 36%),
     url('/textures/paper.png') center / cover,
     #e7d8bf;
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 42px rgba(0, 0, 0, 0.5);
 }
 
-.boot-error-eyebrow {
+.pet-error-eyebrow {
+  display: block;
+  margin-bottom: 6px;
+  color: rgba(111, 56, 28, 0.64);
   font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.18em;
-  color: rgba(83, 50, 26, 0.55);
+  font-size: 7px;
+  letter-spacing: 0.16em;
 }
 
-.boot-error-card h1 {
-  margin: 14px 0 10px;
+.pet-error-card h1 {
+  margin: 0 0 8px;
+  color: #2b1d13;
   font-family: var(--font-display);
-  font-size: 35px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.1;
 }
 
-.boot-error-card p {
+.pet-error-card p {
   margin: 0;
-  white-space: pre-wrap;
-  color: rgba(51, 34, 21, 0.65);
-  font-size: 12px;
-  line-height: 1.65;
+  max-height: 68px;
+  overflow: auto;
+  color: rgba(51, 34, 21, 0.72);
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
-.boot-error-actions {
+.pet-error-actions {
   display: flex;
-  gap: 10px;
-  margin-top: 22px;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pet-error-actions .primary-button,
+.pet-error-actions .ghost-button {
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 10px;
 }
 
 .drag-ghost {
   position: fixed;
-  z-index: 400;
+  z-index: 800;
   top: 0;
   left: 0;
   pointer-events: none;
@@ -1187,45 +1296,45 @@ onBeforeUnmount(() => {
 }
 
 .drag-ghost-item {
-  transform: translate(-50%, -58%) rotate(-3.4deg);
-  filter: drop-shadow(0 24px 18px rgba(0, 0, 0, 0.42));
+  transform: translate(-50%, -58%) rotate(-3deg);
+  filter: drop-shadow(0 18px 14px rgba(0, 0, 0, 0.45));
 }
 
 .toast-stack {
   position: fixed;
-  z-index: 300;
-  left: 24px;
-  right: auto;
-  bottom: 22px;
+  z-index: 1200;
+  left: 10px;
+  bottom: 10px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
+  max-width: calc(100vw - 20px);
   pointer-events: none;
 }
 
 .toast {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  max-width: 390px;
-  padding: 11px 14px 10px 12px;
+  gap: 7px;
+  max-width: min(370px, calc(100vw - 20px));
+  padding: 7px 10px 7px 9px;
   color: var(--cream);
   background: rgba(20, 15, 11, 0.94);
   border: 1px solid rgba(242, 231, 213, 0.16);
   border-radius: 4px;
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  font-size: 11.5px;
-  line-height: 1.5;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  line-height: 1.45;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .toast-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   flex: none;
-  margin-top: 5px;
+  margin-top: 4px;
   border-radius: 50%;
   background: var(--brass);
 }
@@ -1250,10 +1359,10 @@ onBeforeUnmount(() => {
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translateX(-12px);
+  transform: translateX(-10px);
 }
 
-@keyframes boot-turn {
+@keyframes pet-boot-turn {
   to {
     transform: rotate(360deg);
   }

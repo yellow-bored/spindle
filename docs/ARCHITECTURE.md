@@ -1,177 +1,98 @@
-# Spindle 架构
+# Spindle 架构（v0.2）
 
-> 目标不是做一个“有皮肤的播放器”，而是把「实体发行物」当作第一公民：一个 Release 可以被压成磁带、CD 或黑胶，播放引擎只认 Release 与曲目；皮肤只负责把它变成一台具体机器。
+Spindle 是一个 Tauri v2 + Rust + Vue 3 的桌面音乐摆件。v0.2 起，桌面层只有一台不过 400×240 的经典机器；曲库、制作台、导入、调校都藏在临时展开的工作区里。
 
-## 1. 领域模型
+## 1. 运行时的三层
 
-```ts
-type FormFamily = 'cassette' | 'cd' | 'vinyl';
-
-interface Release {
-  id: string;
-  title: string;
-  artist: string;
-  kind: 'single' | 'album' | 'concert' | 'custom';
-  coverUrl: string;          // 当前本地代理地址，仅运行时使用
-  bvid?: string;             // 自动导入时的来源 BV
-  tracks: Track[];
-  createdAt: number;
-  updatedAt: number;
-}
-
-interface Track {
-  id: string;
-  title: string;
-  bvid: string;
-  cid: number;
-  page?: number;
-  durationSec: number;
-}
-
-interface DeckModel {
-  release: Release | null;
-  track: Track | null;
-  trackIndex: number;
-  trackCount: number;
-  status: 'idle' | 'loading' | 'paused' | 'playing' | 'scanning' | 'ended' | 'error';
-  trackPositionMs: number;
-  trackDurationMs: number;
-  programPositionMs: number;
-  programDurationMs: number;
-  scanDirection: -1 | 0 | 1;
-  error: string | null;
-  volume: number;
-  buffering: boolean;
-  qualityLabel: string;
-}
+```
+┌───────────────────────────── Tauri / Rust ─────────────────────────────┐
+│  bilibili.rs    WBI 签名、游客会话、view/pages/playurl、封面缓存          │
+│  proxy.rs       浏览器安全的 127.0.0.1 Range 代理                        │
+│  library.rs     Release/Track JSON 库 + Settings + 封面目录              │
+│  commands.rs    bootstrap / import / CRUD / resolve / 窗口模式 / 穿透     │
+│  state.rs       共享句柄与代理基地址                                     │
+└──────────────────────────────────────────────────────────────────────────┘
+                                  ▲ invoke
+┌───────────────────────────── Vue / WebView ─────────────────────────────┐
+│  PetApp.vue      常态窗口、悬停唱片架、舱门状态、服务面板、全局交互       │
+│  CompactShelf    唱片架与顶栏按钮（模式/曲目/调校/导入）                  │
+│  classic/*       磁带机、CD 机、黑胶唱盘的纯视图组件                     │
+│  core/player.ts  节目时间轴、取流、预取、扫描、落针定位                   │
+│  core/bridge.ts  tauriBridge / mockBridge 的唯一门面                     │
+│  components/     Sheet 与导入、调校、制作台、曲目卡片（临时工作区）       │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Release** 是一级对象：一张专辑、一场演出、一个自制歌单、一个单曲 Release 都使用同一结构。
-- **Track** 是二级对象，绑定一个 B 站 `bvid + cid`，可带分 P 页码。
-- 介质类型（磁带/CD/黑胶）不写进 Release。第一版由当前全局皮肤决定，同一张 Release 换肤后仍是同一张唱片。
-- **Program** 是运行时从 Release 展开的平坦节目时间轴，由 `src/core/timeline.ts` 纯函数计算；快进、快退和跨曲播放都基于它。
-- 库中只持久化 `bvid/cid`，不持久化会过期的音频直链。
+依赖方向保持单向：组件只读 `DeckModel` 并 `emit` 意图；`PetApp` 负责把意图翻译成播放器/窗口/持久化动作。皮肤不 import 引擎、bridge、Tauri 或网络模块。
 
-## 2. 模块关系
+## 2. 常态与窗口模式
 
-```text
-┌──────────────────────────── Vue 壳层 ─────────────────────────────┐
-│ App.vue                                                          │
-│  ├─ TopBar.vue            形式、机型、导入、调校入口             │
-│  ├─ Rack.vue              一级对象：架子 + 拖拽源                 │
-│  ├─ SkinDeckHost.vue      皮肤宿主、投放提示                     │
-│  ├─ Import/Settings/Release/Track 服务卡片                      │
-│  └─ DragGhost / Toasts / ErrorSlip                              │
-│                                                                  │
-│  ├─ PlayerEngine (core/player.ts)  ── 状态机、时间轴、扫描、预取 │
-│  ├─ AppBridge (core/bridge.ts)     ── Tauri 或 browser mock      │
-│  └─ Skin registry (skins/index.ts) ── SkinDescriptor → 组件       │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │ Tauri invoke
-┌───────────────────────────────▼──────────────────────────────────┐
-│ Rust 后端                                                        │
-│  命令层 commands.rs     bootstrap / import / CRUD / resolve / 窗口│
-│  BiliClient bilibili.rs 游客身份 + WBI + view + playurl + probe  │
-│  Proxy  proxy.rs        127.0.0.1 Range 音频代理 + 封面服务      │
-│  Library library.rs     library.json / settings.json / covers    │
-│  Tray + Shortcut       托盘、Ctrl+Alt+L 鼠标穿透切换             │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │ HTTPS
-                       Bilibili 公开接口 / CDN
-```
+| 模式 | 逻辑尺寸 | 显示 |
+| --- | --- | --- |
+| `pet` | 400×240 | 机器本体 |
+| `shelf` | 720×260 | 左侧紧凑唱片架 + 右侧机器 |
+| `workspace` | 760×660 | 导入 / 调校 / 制作台 / 曲目卡片 |
 
-### 依赖方向
+- 尺寸在 Rust `set_pet_window_mode` 中定义；右边缘和顶部固定，靠近屏幕边缘时自动夹回显示器内。
+- `tauri-plugin-window-state` 只恢复/保存位置，窗口尺寸始终由前端模式控制。
+- 窗口无边框、透明、置顶、跳过任务栏、默认不可缩放；Tauri 配置初始为 400×240。
+- 鼠标穿透由 `set_ignore_cursor_events` 控制，全局快捷键 `Ctrl+Alt+L` 切换。
+- 关闭请求仍隐藏到托盘；托盘显示/穿透/退出保持。
 
-- 皮肤组件**只**读取 `DeckModel` 并通过 `emit` 发出操作意图；不能调用 bridge、不能访问音频、不能修改模型。
-- `PlayerEngine` 不接触 DOM、不设计样式、不拼 B 站请求；它只依赖 `AppBridge.resolveAudio()`。
-- `App.vue` 负责编排：把 5 类事件（拖拽、点按、导入、制作台、设置）翻译成 bridge 调用与引擎动作。
-- Rust 的 `bilibili.rs` 只做协议与解析；`library.rs` 只做数据；`proxy.rs` 只做媒体字节转发。命令层把它们组合起来。
+Rust 命令：`bootstrap`、`import_bv`、`import_bv_into`、`create_release`、`update_release`、`delete_release`、`remove_track`、`reorder_tracks`、`resolve_audio`、`save_settings`、`set_always_on_top`、`set_click_through`、`get_click_through`、`show_window`、`hide_window`、`quit_app`、`start_drag`、`set_pet_window_mode`、`is_cursor_inside_window`。
 
-## 3. 播放引擎
+## 3. 唱片架与按钮
 
-### 状态机
+- 常态没有顶栏和固定工具栏。`PetApp` 的 `shelfVisible` 决定是否渲染 `CompactShelf`。
+- 触发方式：机器上悬停 480ms、点击机身、打开舱门/碟盖。鼠标离开窗口 300ms 后，或主进程检测到真实光标在窗口外约 280ms 后收起。
+- 透明 WebView2 不总是派发 `pointerleave`；`is_cursor_inside_window` 用真实系统光标做兜底，避免展开后的窗口卡在 720×260。
+- 唱片架顶栏：模式循环、曲目、调校、导入；黑胶已装盘时额外显示取下唱片。全部按钮只存在于展开的唱片架中。
+- 点击唱片架物件打开制作台；拖动物件进入机器。拖拽由 `PetApp` 在 `window` 上监听并渲染 ghost，落点通过 `[data-drop-zone="deck"]` 判断。
+- 服务面板打开前先把唱片架置为隐藏，布局进入 `workspace`；关闭后回到 `pet`。若鼠标仍停在机器上，悬停会把唱片架重新展开。
 
-```text
-idle ──loadRelease──▶ loading ──ok──▶ paused ◀──pause/play──▶ playing
-                           │              │                    │
-                           └─fail──▶ error                 ended
-                                        ▲                    ▲
-                                        └── scan finished ───┘
-scanning: 从 playing/paused/ended 进入，通过 programPositionMs 计算
-```
+## 4. 物理仪式状态机
 
-### 关键行为
+磁带与 CD 共用一个应用层 `doorOpen`：
 
-- **整张 Release 一个播放单元**：自动曲目切换只在 `audio.ended` 后由 `trackIndex + 1` 触发；最后一首结束进入 `ended`，不跨 Release。
-- **节目时间轴**：`programPositionMs = 前序曲目总时长 + 当前曲目位置`。扫描时直接移动这个值，并重新定位 `trackIndex/offset`，**不解析中间每一首的流**。
-- **扫描**：`scanStart(dir)` 暂停音频，启动 30ms 定时器按约 12 倍速移动时间轴；`scanEnd()` 再解析落点曲目并 seek，如果扫描前在播放就恢复播放。跨多个 BV 的 Release 因此也能可靠快进/快退。
-- **加载缓存**：`resolveAudio` 结果缓存 8 分钟（键为 `track.id:quality`）；播放时预取下一首；音频错误会自动强制重解析并重试一次。
-- **竞态保护**：每次加载持有递增 token，迟到的解析/媒体事件不会覆盖新选择。
-- **质量设置**：下一次解析时生效。缓存键包含质量，避免不同码率串用。
-- **扫描/拖动/弹窗**：扫描期间 UI 仍可切换皮肤；皮肤切换不会停止音频。宿主关闭窗口会隐藏到托盘，音频继续。
+- **关闭**：播放键、快进/快退、曲目键可用（取决于媒体与引擎状态）。
+- **打开**：先 `player.pause()`；若已有 Release 则 `player.eject()`（开舱就会取下当前唱片）；显示唱片架。放入媒体只调用 `loadRelease(release, { autoPlay: false })`，因此停在“已暂停”。关闭舱门不会启动播放，必须再按 PLAY。
+- **放行条件**：只有 `doorOpen === true` 时，磁带的落点才接受。CD/磁带的 Play 与扫描按钮由皮肤禁用，`PetApp` 也会再次守卫。
+- **黑胶无舱门**：拖入唱片即 `loadRelease(..., autoPlay: false)`；唱臂的 `needle-lift` 调 `player.pause()`；`needle-drop(progress)` 调 `player.cueToProgram(progress, true)`。
+- **cueToProgram**：把节目时间轴上的 0..1 映射到 `locateProgramPosition`，必要时换轨，然后定位到该 Offset；黑胶盘面内外圈映射见 `VinylDeck.vue`。
+- **换形式**：`activeFamily` 改变时关闭舱门、暂停并 `eject`，因此不会出现 CD 机里“自动出现”上一张磁带的内容。
+- 放入、开关门、落针、扫描、结束各有合成音效；可在调校关闭。
 
-### 播放器状态到皮肤
+## 5. 播放引擎
 
-皮肤通过 `model` 得到状态、位置、曲目、错误；通过事件表达意图：
+`src/core/player.ts` 以 Release 为播放单元：
 
-```ts
-interface DeckEmits {
-  (event: 'toggle'): void;
-  (event: 'pause'): void;
-  (event: 'eject'): void;
-  (event: 'next'): void;
-  (event: 'previous'): void;
-  (event: 'scan-start', direction: -1 | 1): void;
-  (event: 'scan-end'): void;
-  (event: 'open-tracks'): void;
-}
-```
+- 播放状态：`idle / loading / paused / playing / scanning / ended / error`。
+- 节目时间轴：`programPrefixMs + trackPosition`。按住扫描直接在这个时间轴上移动，结束时解析到对应曲目/偏移。
+- 取流缓存 8 分钟；播放时预取下一首；音频错误会强制重解析后重试一次。
+- 自动曲目切换只在 `audio.ended` 后发生；最后一首结束进入 `ended`，不跨 Release。
+- `cueToProgram(progress, autoPlay)` 服务于黑胶落针；不影响磁带/CD 的扫描与切轨。
+- 换形式不再承诺“音乐不中断”：这是 v0.2 的仪式取舍；如果需要连续播放，应从 `PetApp` 的 family watcher 里调整。
 
-第一版 `SkinDeckHost` 统一转发这些事件；不同机器可以只显示自己拥有的控件。`FieldDeck` 还支持用键盘空格/回车触发按住扫描的等价操作。
+## 6. 数据、迁移与取流
 
-## 4. B 站音源链路
+- 领域模型仍是 `Release { title, artist, coverUrl, tracks[] }` + `Track { bvid, cid, title, page, durationSec }`。
+- 数据目录：Windows `%APPDATA%\com.spindle.desktop`。`library.json` 与 `settings.json` 原子写入，带 `.bak`。
+- 从 v0.1 启动时，若保存的机型 ID 已不在注册表中，活动形式回退为 cassette，三套机型映射为 `classic-cassette` / `classic-cd` / `classic-turntable`；`autoPlayOnDrop` 强制 false 并写回。
+- B 站链路仍为：游客态 cookie → WBI 签名 → view → pages → playurl → 音频流/封面；本地 Axum 代理转发 Range 请求，并保留 token 过期重解析、208/206 处理。
+- 本地代理与封面缓存不经过外网 CDN 引用的直链，浏览器只碰 127.0.0.1。
 
-1. `BiliClient::guest_identity()`：访问首页解析 `buvid3/buvid4/b_nut`，不足时走 `x/frontend/finger/spi`；缓存游客 cookie。
-2. WBI：请求 `x/web-interface/nav` 取 `img_url/sub_url`，按 mixin-key 表生成 32 位 key，缓存 1 小时。
-3. `video(bvid)`：对 `x/web-interface/wbi/view` 签名请求，解析标题、UP 主、封面、`pages[]`。无 `pages` 的视频回退为一页；全部字段标准化为 `VideoPage`。
-4. `resolve_audio(bvid, cid, quality)`：请求 `x/player/wbi/playurl`（`fnval=4048`），从 `dash.audio` 按质量偏好挑 AAC 轨；探测候选 URL，优先非 mcdn 主机，最多尝试 4 个；没有 DASH 时回退 `durl`。
-5. 命令层把选中的远端 URL 注册为随机 token；前端只拿到 `http://127.0.0.1:<port>/audio/<token>`。
-6. `proxy.rs` 用带 `Referer`、桌面 UA、`Range` 的请求转发；把 `application/octet-stream` 规范为 `audio/mp4`；转发 `Content-Range/Content-Length` 等。音频直链会过期，代理返回非 2xx 时引擎触发重解析并续播。
+## 7. 皮肤契约
 
-接口是非官方的，可能随时变化；实现保持「不绕过登录、会员或地区限制」。`cargo test ... live_probe -- --ignored` 是真实接口探针，不属于默认联网测试。
+- 注册表只有三个 `SkinDescriptor`：`classic-cassette`、`classic-cd`、`classic-turntable`。
+- `SkinDeckProps { model, doorOpen?, interactive? }`；`DeckEmits` 增加 `toggle-door`、`needle-drop`、`needle-lift` 等意图。
+- 皮肤只读 `DeckModel`，通过 emit 表达操作意图；不能直接暂停引擎或写入模型。
+- 磁带/CD 皮肤以 `doorOpen` 渲染舱门或碟盖；黑胶皮肤接受但忽略 `doorOpen`。
+- 每个皮肤带一个 `RackItem`：磁带、CD 盒、唱片封套。
+- 原来的 5 台自创机型和 TopBar/Rack/SkinDeckHost 已删除，仍可在 `v0.1.0` 标签找到。
 
-## 5. 数据与本地代理
+## 8. 当前边界
 
-- 数据目录：`app_data_dir()` → Windows `%APPDATA%\com.spindle.desktop`。
-- `library.json`、`settings.json` 采用临时文件 + `.bak` 的写入流程；库文件损坏时启动失败而不是用空库覆盖。
-- 封面按 URL 的 md5 文件名缓存（按内容头识别 jpg/png/webp/gif）。
-- 音频代理只绑定 `127.0.0.1`，主动避开浏览器禁用端口；所有远端流由 token 映射，拒绝任意 URL。封面服务只允许简单文件名并限定在 covers 目录内。
-- 第一版没有音频磁盘缓存；音频字节只从代理转发给 `<audio>` 元素。
-
-## 6. 桌面窗口与托盘
-
-- Tauri 主窗口：1200×720、透明、无边框、无阴影、默认置顶、跳过任务栏、不可缩放。
-- 前端 `showWindow` 在首屏数据就绪后显示；Rust 侧另有 1.6 秒兜底显示，避免页面慢时用户看不到窗口。
-- 窗口位置与尺寸由 `tauri-plugin-window-state` 记住。
-- 关闭按钮/Alt+F4 → 隐藏到托盘；托盘菜单：显示、切换鼠标穿透、退出；左键托盘图标显示窗口。
-- `Ctrl+Alt+L` 经 `tauri-plugin-global-shortcut` 注册，切换鼠标穿透；设置面板里也有“锁定鼠标穿透”。
-- 顶栏品牌区与拖拽手柄调用 Rust `start_drag` 开始原生拖动。
-- 输入/拖动/按钮都保留标准 DOM 可访问性（真实 `<button>`、aria-label/aria-pressed/disabled、Esc 关闭服务卡片）。
-
-## 7. 皮肤系统与素材
-
-- `SkinDescriptor` 含 `deck/rackItem` 两个 Vue 组件和 `capabilities` 描述；注册表为纯数组。
-- 可选能力（扫描/切歌/落针）只用于 UI 与说明，引擎操作集合保持统一。
-- 皮肤内部的旋转动画由 rAF 驱动，累加角度而不是对齐 `model` 时间，避免暂停时跳变；皮肤卸载时会释放计时器/全局监听。
-- 文案硬件标识为英文，功能提示为中文。全部机器名称与外形是原创设计，只借鉴年代与品类特征，不使用真实品牌 Logo 或商标。
-- 生成素材：`scripts/generate_assets.py` 使用固定随机种子生成 `public/textures`、`public/sfx`、`public/demo` 与 `src-tauri/icons`；字体为 OFL 字体，许可文本在 `public/licenses/`。
-
-更多皮肤约定见 [SKINS.md](SKINS.md)，素材清单见 [ASSETS.md](ASSETS.md)。
-
-## 8. 第一版的架构边界
-
-1. **不跨 Release 排队**：没有全局播放队列；一张唱片放完即停是产品行为。
-2. **没有统一持久化播放状态**：重启后播放器为空，只记住曲库和设置。
-3. **不做长视频章节手动切片**：第一版一个 Track 就是一段完整视频或一个分 P；要做“单视频多首歌”需要后续给 Track 增加 cue/章节能力并补制作台交互。
-4. **没有登录/搜索/离线**：后端接口边界已经独立，将来增加不影响皮肤与播放引擎。
-5. **视觉优先于全部装饰控件接线**：黑胶调速/微调只影响视觉盘速，CD/卡座部分装饰件不驱动音频；已接线控件都在 UI 中可操作并有真实行为。
+1. 不做搜索、登录、离线缓存、歌词、跨设备同步。
+2. 不做长视频内部按章节切曲；一个 Track 就是一段视频或一个分 P。
+3. 服务卡片沿用 v0.1 的纸质风格与 610px 宽度；只作为临时工作区。
+4. 仅 Windows 构建验证；未生成安装器。

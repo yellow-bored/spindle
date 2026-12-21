@@ -4,6 +4,7 @@ import type {
   AudioResolution,
   Bootstrap,
   ImportOutcome,
+  PetWindowMode,
   Release,
   Settings,
   Track,
@@ -288,4 +289,14 @@ export const mockBridge: AppBridge = {
   async hideWindow(): Promise<void> {},
   async quitApp(): Promise<void> {},
   async startDrag(): Promise<void> {},
+
+  async setPetWindowMode(mode: PetWindowMode): Promise<void> {
+    // Preview tooling sets the browser viewport itself; remember the mode for tests.
+    document.documentElement.dataset.spindleWindowMode = mode;
+  },
+
+  async isCursorInsideWindow(): Promise<boolean> {
+    // The browser preview is itself the window; pointerleave handles hiding.
+    return true;
+  },
 };

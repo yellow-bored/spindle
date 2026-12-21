@@ -5,6 +5,7 @@ import type {
   AudioResolution,
   Bootstrap,
   ImportOutcome,
+  PetWindowMode,
   Release,
   Settings,
 } from './types';
@@ -83,5 +84,13 @@ export const tauriBridge: AppBridge = {
 
   async startDrag() {
     await invoke<void>('start_drag');
+  },
+
+  async setPetWindowMode(mode: PetWindowMode) {
+    await invoke<void>('set_pet_window_mode', { request: { mode } });
+  },
+
+  isCursorInsideWindow() {
+    return invoke<boolean>('is_cursor_inside_window');
   },
 };

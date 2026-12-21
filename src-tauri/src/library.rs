@@ -109,16 +109,16 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let mut skin_by_family = BTreeMap::new();
-        skin_by_family.insert("cassette".to_owned(), "k7-field".to_owned());
-        skin_by_family.insert("cd".to_owned(), "cd-discman".to_owned());
-        skin_by_family.insert("vinyl".to_owned(), "lp-turntable".to_owned());
+        skin_by_family.insert("cassette".to_owned(), "classic-cassette".to_owned());
+        skin_by_family.insert("cd".to_owned(), "classic-cd".to_owned());
+        skin_by_family.insert("vinyl".to_owned(), "classic-turntable".to_owned());
         Self {
             active_family: "cassette".to_owned(),
             skin_by_family,
             volume: 0.8,
             quality: "highest".to_owned(),
             always_on_top: true,
-            auto_play_on_drop: true,
+            auto_play_on_drop: false,
             ui_sounds: true,
         }
     }

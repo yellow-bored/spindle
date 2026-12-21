@@ -23,8 +23,6 @@ const emit = defineEmits<{
   (event: 'clear-add-error'): void;
   (event: 'remove-track', trackId: string): void;
   (event: 'move-track', trackId: string, direction: 'up' | 'down'): void;
-  (event: 'load'): void;
-  (event: 'eject'): void;
   (event: 'delete'): void;
 }>();
 
@@ -51,7 +49,6 @@ const metadataChanged = computed(() => {
 const canSave = computed(
   () => Boolean(props.release) && metadataChanged.value && titleDraft.value.trim().length > 0 && !props.busy,
 );
-const canLoad = computed(() => Boolean(props.release) && trackCount.value > 0 && !props.busy);
 const errorText = computed(() => localError.value || props.error);
 const addErrorText = computed(() => localAddError.value || props.addError);
 
@@ -154,12 +151,6 @@ function requestDelete(): void {
     confirmDelete.value = false;
     confirmTimer = null;
   }, 3500);
-}
-
-function loadOrEject(): void {
-  if (props.busy) return;
-  if (props.loaded) emit('eject');
-  else if (canLoad.value) emit('load');
 }
 
 onBeforeUnmount(resetConfirm);
@@ -320,15 +311,8 @@ onBeforeUnmount(resetConfirm);
       <div class="release-foot">
         <span class="paper-hint-row"><AppIcon name="note" :size="14" /> {{ trackCount }} 首曲目</span>
         <div class="release-foot-actions">
-          <button type="button" class="ghost-button" :disabled="busy" @click="$emit('close')">完成</button>
-          <button
-            type="button"
-            class="primary-button"
-            :disabled="!loaded && !canLoad"
-            @click="loadOrEject"
-          >
-            <AppIcon :name="loaded ? 'eject' : 'play'" :size="15" />
-            {{ loaded ? '从机器上弹出' : '装到机器上' }}
+          <button type="button" class="primary-button" :disabled="busy" @click="$emit('close')">
+            完成
           </button>
         </div>
       </div>

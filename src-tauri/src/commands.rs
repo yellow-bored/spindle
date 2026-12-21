@@ -3,7 +3,7 @@ use crate::library::{ImportOutcome, ReleaseView, Settings};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +89,12 @@ pub struct SaveSettingsArgs {
 #[serde(rename_all = "camelCase")]
 pub struct FlagArgs {
     pub enabled: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetWindowModeArgs {
+    pub mode: String,
 }
 
 #[tauri::command]
@@ -293,6 +299,77 @@ pub fn hide_window(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+/// Resize the transparent pet window while keeping its right edge and top
+/// anchored. The frontend uses this to reveal the compact shelf and service
+/// workspace without leaving a permanently large window on the desktop.
+#[tauri::command]
+pub fn set_pet_window_mode(
+    app: AppHandle,
+    request: PetWindowModeArgs,
+) -> Result<(), String> {
+    let (width, height) = match request.mode.as_str() {
+        "pet" => (400.0_f64, 240.0_f64),
+        "shelf" => (720.0_f64, 260.0_f64),
+        "workspace" => (760.0_f64, 660.0_f64),
+        other => return Err(format!("未知的窗口模式：{other}")),
+    };
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口。".to_owned())?;
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let current_pos = window.outer_position().map_err(|error| error.to_string())?;
+    let current_size = window.outer_size().map_err(|error| error.to_string())?;
+    let new_width = (width * scale).round() as i32;
+    let new_height = (height * scale).round() as i32;
+    let right = current_pos.x + current_size.width as i32;
+    let mut new_x = right - new_width;
+    let mut new_y = current_pos.y;
+
+    // Keep the whole window reachable when expanding near a monitor edge.
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let monitor_x = monitor.position().x;
+        let monitor_y = monitor.position().y;
+        let monitor_w = monitor.size().width as i32;
+        let monitor_h = monitor.size().height as i32;
+        let bottom_margin = (48.0 * scale).round() as i32;
+        new_x = new_x.clamp(monitor_x, monitor_x + monitor_w - new_width);
+        new_y = new_y.clamp(
+            monitor_y,
+            monitor_y + monitor_h - new_height - bottom_margin,
+        );
+    }
+
+    window
+        .set_size(LogicalSize::new(width, height))
+        .map_err(|error| format!("调整窗口尺寸失败：{error}"))?;
+    window
+        .set_position(PhysicalPosition::new(new_x, new_y))
+        .map_err(|error| format!("调整窗口位置失败：{error}"))?;
+    Ok(())
+}
+
+/// Used by the tiny shelf to hide itself when the pointer leaves the window even
+/// if the WebView does not deliver a pointerleave event (common on transparent
+/// Windows WebView2 windows).
+#[tauri::command]
+pub fn is_cursor_inside_window(app: AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口。".to_owned())?;
+    let cursor = window.cursor_position().map_err(|error| error.to_string())?;
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    Ok(cursor.x >= position.x as f64
+        && cursor.x <= (position.x + size.width as i32) as f64
+        && cursor.y >= position.y as f64
+        && cursor.y <= (position.y + size.height as i32) as f64)
 }
 
 #[tauri::command]

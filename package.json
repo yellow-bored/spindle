@@ -1,9 +1,9 @@
 {
   "name": "spindle",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Spindle — a desktop phonograph for Bilibili releases.",
+  "description": "Spindle — a tiny classic turntable, cassette and CD player for Bilibili releases.",
   "scripts": {
     "dev": "vite --port 1420",
     "build": "vue-tsc --noEmit && vite build",

@@ -98,7 +98,7 @@ onBeforeUnmount(resetConfirm);
     :open="open"
     eyebrow="SPINDLE TUNING"
     title="调校"
-    subtitle="换一台机器、换一种听法。所有选择都会在这台电脑上记住，音乐不会因为换皮肤而中断。"
+    subtitle="换一台机器、换一种听法。切换播放形式会停下并取下当前唱片；所有选择只保存在这台电脑上。"
     size="lg"
     @close="$emit('close')"
   >
@@ -196,22 +196,6 @@ onBeforeUnmount(resetConfirm);
             </button>
           </div>
           <p class="paper-note">音质在下一次取流时生效；播放器不会绕过账号、会员或地区权限。</p>
-        </div>
-
-        <div class="toggle-row">
-          <div class="toggle-copy">
-            <strong>拖入后自动播放</strong>
-            <small>把唱片拖到机器上，落盘后直接开始播放。</small>
-          </div>
-          <button
-            type="button"
-            class="switch"
-            :class="{ 'is-on': settings.autoPlayOnDrop }"
-            role="switch"
-            :aria-checked="settings.autoPlayOnDrop"
-            aria-label="拖入后自动播放"
-            @click="patch({ autoPlayOnDrop: !settings.autoPlayOnDrop })"
-          ></button>
         </div>
 
         <div class="toggle-row">

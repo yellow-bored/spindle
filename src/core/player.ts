@@ -231,6 +231,33 @@ export class PlayerEngine {
     }
   }
 
+  /**
+   * Vinyl needle-drop: jump the program to a fraction (0..1) and either start
+   * playing or stay paused. Used by the draggable tonearm.
+   */
+  async cueToProgram(progress: number, autoPlay = true): Promise<void> {
+    if (!this.state.release || this.state.status === 'loading') return;
+    const total = this.programTotalMs();
+    if (total <= 0) return;
+    const clamped = Math.max(0, Math.min(progress, 0.999));
+    const location = locateProgramPosition(this.tracks(), clamped * total);
+    if (this.state.status === 'scanning') this.cancelScan(false);
+    this.audio.pause();
+    if (this.state.status === 'playing' || this.state.status === 'scanning') {
+      this.state.status = 'paused';
+    }
+    const canSeekCurrent =
+      location.index === this.state.trackIndex &&
+      this.audio.readyState > 0 &&
+      this.state.status !== 'error';
+    if (canSeekCurrent) {
+      this.seekTrack(location.offsetMs);
+      if (autoPlay) await this.play();
+      return;
+    }
+    await this.loadTrackAt(location.index, location.offsetMs, autoPlay);
+  }
+
   async next(): Promise<void> {
     if (!this.state.release || this.state.status === 'loading') return;
     const active =

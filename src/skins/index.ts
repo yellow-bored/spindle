@@ -1,16 +1,12 @@
 import type { FormFamily } from '../core/types';
 import type { SkinDescriptor } from './types';
 
-import FieldDeck from './cassette/field/FieldDeck.vue';
-import FieldRackItem from './cassette/field/RackItem.vue';
-import PocketDeck from './cassette/pocket/PocketDeck.vue';
-import PocketRackItem from './cassette/pocket/RackItem.vue';
-import StudioDeck from './cassette/studio/StudioDeck.vue';
-import StudioRackItem from './cassette/studio/RackItem.vue';
-import DiscmanDeck from './cd/discman/Deck.vue';
-import DiscmanRackItem from './cd/discman/RackItem.vue';
-import TurntableDeck from './vinyl/turntable/Deck.vue';
-import TurntableRackItem from './vinyl/turntable/RackItem.vue';
+import CassetteDeck from './classic/cassette/CassetteDeck.vue';
+import CassetteRackItem from './classic/cassette/CassetteRackItem.vue';
+import CdDeck from './classic/cd/CdDeck.vue';
+import CdRackItem from './classic/cd/CdRackItem.vue';
+import VinylDeck from './classic/vinyl/VinylDeck.vue';
+import VinylRackItem from './classic/vinyl/VinylRackItem.vue';
 
 /**
  * The skin registry is deliberately a plain array. Adding hardware should only
@@ -19,59 +15,37 @@ import TurntableRackItem from './vinyl/turntable/RackItem.vue';
  */
 export const SKINS: SkinDescriptor[] = [
   {
-    id: 'k7-field',
+    id: 'classic-cassette',
     family: 'cassette',
-    name: 'Field Note',
-    subtitle: 'Portable cassette · 1977',
-    description: '橄榄绿机身、奶油色钢琴键、一只会呼吸的 VU 表。适合把磁带带出门。',
-    swatch: '#4e5c48',
-    deck: FieldDeck,
-    rackItem: FieldRackItem,
-    capabilities: { scan: true, nextPrevious: false, needleDrop: false },
+    name: 'Classic Cassette',
+    subtitle: '1980s portable cassette player',
+    description: '蓝银机身、透明带舱、顶置机械键。打开带舱，放入磁带，合上，再按下 PLAY。',
+    swatch: '#315a86',
+    deck: CassetteDeck,
+    rackItem: CassetteRackItem,
+    capabilities: { scan: true, nextPrevious: false, needleDrop: false, door: true },
   },
   {
-    id: 'k7-pocket',
-    family: 'cassette',
-    name: 'Pocket One',
-    subtitle: 'Personal stereo · 1981',
-    description: '蓝色阳极铝外壳，橙色耳机线，透明窗里能看见卷轴在转。',
-    swatch: '#3f6380',
-    deck: PocketDeck,
-    rackItem: PocketRackItem,
-    capabilities: { scan: true, nextPrevious: false, needleDrop: false },
-  },
-  {
-    id: 'k7-studio',
-    family: 'cassette',
-    name: 'Studio 77',
-    subtitle: 'Three-head deck · 1983',
-    description: '拉丝黑面板、胡桃木侧板、双 VU 表和玻璃带舱。深夜听现场。',
-    swatch: '#33261d',
-    deck: StudioDeck,
-    rackItem: StudioRackItem,
-    capabilities: { scan: true, nextPrevious: false, needleDrop: false },
-  },
-  {
-    id: 'cd-discman',
+    id: 'classic-cd',
     family: 'cd',
-    name: 'Discman One',
-    subtitle: 'Portable CD player · 1990',
-    description: '珠光机身、烟色上翻盖，一张会反射彩虹的光盘。',
-    swatch: '#b9b6ad',
-    deck: DiscmanDeck,
-    rackItem: DiscmanRackItem,
-    capabilities: { scan: true, nextPrevious: true, needleDrop: false },
+    name: 'Classic CD',
+    subtitle: '1990s portable CD player',
+    description: '方形机身、圆形上翻盖、单色液晶。掀盖，放光盘，合上，再按 PLAY。',
+    swatch: '#9a9a96',
+    deck: CdDeck,
+    rackItem: CdRackItem,
+    capabilities: { scan: false, nextPrevious: true, needleDrop: false, door: true },
   },
   {
-    id: 'lp-turntable',
+    id: 'classic-turntable',
     family: 'vinyl',
-    name: 'Turntable 33',
-    subtitle: 'Belt-drive turntable · 1976',
-    description: '胡桃木底座、铝转盘、铜色唱臂 -- 把唱针放到唱片上。',
-    swatch: '#6b4a2e',
-    deck: TurntableDeck,
-    rackItem: TurntableRackItem,
-    capabilities: { scan: false, nextPrevious: false, needleDrop: true },
+    name: 'Classic Turntable',
+    subtitle: 'Direct-drive turntable',
+    description: '黑色唱盘、金属转盘、可拖动唱臂。将唱针放到唱片上开始播放。',
+    swatch: '#262726',
+    deck: VinylDeck,
+    rackItem: VinylRackItem,
+    capabilities: { scan: false, nextPrevious: false, needleDrop: true, tonearm: true },
   },
 ];
 

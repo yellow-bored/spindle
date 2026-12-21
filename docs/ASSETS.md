@@ -25,8 +25,8 @@ python scripts/generate_assets.py
 | `grain.png` | 颗粒叠层，用于塑料、金属与整机表面 |
 | `paper.png` / `paper-tile.png` | 纸张底纹：服务卡片、磁带标签、说明页 |
 | `brushed.png` | 水平拉丝金属，用于 CD 外壳、铭牌、转盘 |
-| `wood.png` | 深胡桃木，用于唱片箱、Studio 77 侧板、黑胶底座 |
-| `wood-light.png` | 浅木色，用于黑胶唱片箱的明亮层 |
+| `wood.png` | 深胡桃木，用于唱片箱与服务卡片的暗部 |
+| `wood-light.png` | 浅木色，用于唱片箱的明亮层 |
 | `vinyl-grooves.png` | 透明黑胶沟槽叠层 |
 | `cd-iridescence.png` | 透明环形 CD 虹彩叠层（由 numpy 矢量生成） |
 | `contact-shadow.png` | 接触阴影辅助层 |
@@ -48,7 +48,7 @@ python scripts/generate_assets.py
 | `end.wav` | 一张唱片播放结束的轻响 |
 | `motor.wav` | 磁带按住扫描时的电机循环声（2 秒） |
 
-公共按钮声由 `src/App.vue` 的全局 capture 监听触发；装载/弹出音由 `loadReleaseIntoDeck` / `ejectDeck` 按当前形式触发；扫描电机声由 `syncMotor` 随引擎扫描状态启动/停止。全部可在“调校 → 机械音效”关闭。
+公共按钮声由 `src/PetApp.vue` 的全局 capture 监听触发；装载音由 `insertReleaseIntoDeck` 按当前形式触发，开舱/换形式/取盘由 `onToggleDoor` 与 `ejectCurrentMedia` 触发；扫描电机声由 `syncMotor` 随引擎扫描状态启动/停止。全部可在“调校 → 机械音效”关闭。
 
 ## 图标
 

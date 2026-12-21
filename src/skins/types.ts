@@ -16,6 +16,8 @@ import type { DeckModel, FormFamily, Release } from '../core/types';
  */
 export interface SkinDeckProps {
   model: DeckModel;
+  /** True while a cassette/CD compartment is open. Vinyl decks ignore this. */
+  doorOpen?: boolean;
   interactive?: boolean;
 }
 
@@ -28,12 +30,18 @@ export interface SkinRackItemProps {
 export interface DeckEmits {
   (event: 'toggle'): void;
   (event: 'pause'): void;
+  /** Open/close a cassette door or CD lid. */
+  (event: 'toggle-door'): void;
   (event: 'eject'): void;
   (event: 'next'): void;
   (event: 'previous'): void;
   (event: 'scan-start', direction: -1 | 1): void;
   (event: 'scan-end'): void;
   (event: 'open-tracks'): void;
+  /** Vinyl: user released the tonearm over the record. progress is 0..1. */
+  (event: 'needle-drop', progress: number): void;
+  /** Vinyl: user lifted / grabbed the tonearm. */
+  (event: 'needle-lift'): void;
 }
 
 export interface SkinCapabilities {
@@ -43,14 +51,18 @@ export interface SkinCapabilities {
   nextPrevious: boolean;
   /** Does this object have a literal needle-drop gesture? */
   needleDrop: boolean;
+  /** Does this object have a door/lid that must open before inserting media? */
+  door?: boolean;
+  /** Does this object have a draggable tonearm? */
+  tonearm?: boolean;
 }
 
 export interface SkinDescriptor {
   id: string;
   family: FormFamily;
-  /** Product name of this hardware, e.g. "Field Note" */
+  /** Generic hardware name, e.g. "Classic Cassette". */
   name: string;
-  /** Material / era subtitle, e.g. "Portable recorder · 1978" */
+  /** Era / material subtitle. */
   subtitle: string;
   /** A line shown in settings / model picker. */
   description: string;
@@ -72,21 +84,21 @@ export const FAMILIES: Array<{
     id: 'cassette',
     label: 'Cassette',
     shortLabel: 'TAPE',
-    tagline: '卷轴、磁带与机械按键',
-    description: '把一张专辑装进磁带，按下 PLAY，让时间在卷轴上流过。',
+    tagline: '1980s 便携磁带机',
+    description: '打开带舱，放入磁带，合上，再按下 PLAY。',
   },
   {
     id: 'cd',
-    label: 'Compact Disc',
+    label: 'CD',
     shortLabel: 'CD',
-    tagline: '激光、光盘与便携播放器',
-    description: '掀开舱盖，放一张光盘，看它在激光头上旋转。',
+    tagline: '1990s 便携 CD 机',
+    description: '掀开上盖，放入光盘，合上，再按下 PLAY。',
   },
   {
     id: 'vinyl',
     label: 'Vinyl',
     shortLabel: 'VINYL',
-    tagline: '唱盘、唱臂与一圈圈沟槽',
-    description: '落针，转动，让唱臂沿着自己的弧线走向唱片中心。',
+    tagline: '经典直接驱动唱盘',
+    description: '放上唱片，拖动唱臂落针。',
   },
 ];

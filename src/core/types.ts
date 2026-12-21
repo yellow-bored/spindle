@@ -1,5 +1,8 @@
 export type FormFamily = 'cassette' | 'cd' | 'vinyl';
 
+/** Transparent pet window sizes; the host window resizes only while needed. */
+export type PetWindowMode = 'pet' | 'shelf' | 'workspace';
+
 export type AudioQuality = 'highest' | '192k' | '132k' | '64k';
 
 export type ReleaseKind = 'single' | 'album' | 'concert' | 'custom';
@@ -105,13 +108,13 @@ export type PlayerEvent =
 export const DEFAULT_SETTINGS: Settings = {
   activeFamily: 'cassette',
   skinByFamily: {
-    cassette: 'k7-field',
-    cd: 'cd-discman',
-    vinyl: 'lp-turntable',
+    cassette: 'classic-cassette',
+    cd: 'classic-cd',
+    vinyl: 'classic-turntable',
   },
   volume: 0.8,
   quality: 'highest',
   alwaysOnTop: true,
-  autoPlayOnDrop: true,
+  autoPlayOnDrop: false,
   uiSounds: true,
 };

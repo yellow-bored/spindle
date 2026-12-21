@@ -97,6 +97,9 @@ withDefaults(
     <template v-else-if="name === 'note'">
       <path d="M9 18V6l10-2v12M9 18a3 3 0 11-3-3M19 16a3 3 0 11-3-3" />
     </template>
+    <template v-else-if="name === 'library'">
+      <path d="M5 5h4v14H5zM11 5h4v14h-4zM17 6l3 1-3 12-3-1z" />
+    </template>
   </svg>
 </template>
 

@@ -1,7 +1,7 @@
 [package]
 name = "spindle"
-version = "0.1.0"
-description = "Spindle — a desktop phonograph for Bilibili releases"
+version = "0.2.0"
+description = "Spindle — a tiny classic turntable, cassette and CD player for Bilibili releases"
 authors = ["Spindle"]
 edition = "2021"
 

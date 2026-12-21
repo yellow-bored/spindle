@@ -60,7 +60,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::POSITION)
+                .build(),
+        )
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -176,6 +180,8 @@ pub fn run() {
             commands::hide_window,
             commands::quit_app,
             commands::start_drag,
+            commands::set_pet_window_mode,
+            commands::is_cursor_inside_window,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Spindle");

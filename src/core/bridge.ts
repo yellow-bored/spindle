@@ -3,6 +3,7 @@ import type {
   AudioResolution,
   Bootstrap,
   ImportOutcome,
+  PetWindowMode,
   Release,
   Settings,
 } from './types';
@@ -32,6 +33,10 @@ export interface AppBridge {
   hideWindow(): Promise<void>;
   quitApp(): Promise<void>;
   startDrag(): Promise<void>;
+  /** Resize/re-anchor the transparent pet window for the current interaction. */
+  setPetWindowMode(mode: PetWindowMode): Promise<void>;
+  /** True when the system cursor is currently inside the pet window. */
+  isCursorInsideWindow(): Promise<boolean>;
 }
 
 export function isTauriRuntime(): boolean {

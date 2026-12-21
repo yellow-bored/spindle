@@ -6,6 +6,6 @@ import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/caveat/500.css';
 import './styles/tokens.css';
 import './styles/forms.css';
-import App from './App.vue';
+import App from './PetApp.vue';
 
 createApp(App).mount('#app');
