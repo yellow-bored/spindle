@@ -1,27 +1,33 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import CoverArt from '../../../components/CoverArt.vue';
-import type { DeckModel, EngineStatus, ScanDirection } from '../../../core/types';
+import type { DeckModel, EngineStatus } from '../../../core/types';
 import type { DeckEmits } from '../../types';
 
 /**
- * CLASSIC CASSETTE — an original, close-reading of the 1979 portable
- * cassette-player family: portrait/near-square body, deep blue metal front,
- * brushed silver side strip, dark front door/window, two top headphone jacks
- * and a small orange "hotline"-style tab. No brand marks or model badges.
+ * CLASSIC CASSETTE — portrait portable player modelled on the reference
+ * hardware: 88 × 133.5 × 29 mm, rendered here in the 400×240 stage at
+ * 170 × 224 CSS px, with the closed body at x = 146..316, y = 8..232.
  *
- * Geometry (CSS px, centred in the 400×240 stage):
- *   230 × 224 object
- *   front plate   186 × 210 at (0, 14)
- *   silver strip   44 × 222 at (186, 2)   — five transport keys stacked in it
- *   door/window   170 × 134 at (7, 56)    — bay 162 × 126; lid left-hinged
- *   top surface   186 × 22  at (0, 2)     — jacks, hotline tab, small print
+ * Layout (player-local CSS px):
+ *   top cap       146 × 24   at (0, 0)     jacks, orange tab, PHONES / AUTO SHUT-OFF
+ *   blue lid      146 × 200  at (0, 24)    the entire front panel; left hinge
+ *     window       40 × 130  at (53, 40)   cut through the lid, tinted glass only
+ *     white arrow  16 × 52   at (100, 79)  direction mark beside the window
+ *   bay/body      146 × 200  at (0, 24)    revealed when the lid swings open
+ *     upright tape 100 × 158 centred       hubs stacked vertically
+ *     vertical label 36 × 56 centred       cover + release title
+ *   silver strip   24 × 224  at (146, 0)   four transport keys, top to bottom
  *
- * The deck is a pure view of `DeckModel`: it emits intents and never touches
- * the engine, bridge, audio or network. The tinted lid is a real button that
- * swings open on its left hinge; EJECT/OPEN toggles the same bay. Reels only
- * turn when the model reports `playing` or `scanning`, never when media is
- * inserted with autoPlay off.
+ * The lid rotates -104° about its left edge with perspective 2800px, which
+ * keeps the open lid inside the stage (x 105..146 in player terms, y 27..237
+ * in stage terms). There is no separate glass door: the front panel is the
+ * door, and the narrow window is a cut-out in it.
+ *
+ * The deck is a pure view of `DeckModel`; it never touches the engine, bridge,
+ * audio or network. REW/FF are click-latched (one click starts, the same key
+ * again ends; the other direction reverses). STOP/EJECT stops an active
+ * transport, or opens the lid when stopped; when the lid is open it closes it.
  */
 const props = withDefaults(
   defineProps<{
@@ -77,12 +83,12 @@ const programProgress = computed(() => {
   return clampUnit(props.model.programPositionMs / total);
 });
 
-/** The supply pack empties while the take-up pack grows. */
+/** Upright tape: the top supply pack empties while the bottom pack grows. */
 const packStyle = computed<Record<string, string>>(() => {
   const progress = programProgress.value;
   return {
-    '--pack-left': `${(88 - progress * 40).toFixed(2)}%`,
-    '--pack-right': `${(48 + progress * 40).toFixed(2)}%`,
+    '--pack-top': `${(86 - progress * 38).toFixed(2)}%`,
+    '--pack-bottom': `${(48 + progress * 38).toFixed(2)}%`,
   };
 });
 
@@ -92,7 +98,8 @@ const progressWidth = computed(() => `${(programProgress.value * 100).toFixed(2)
 /* Transport availability                                              */
 /* ------------------------------------------------------------------ */
 
-const canPlay = computed(
+/** Playing, scanning and scanning-again all need a closed lid and settled media. */
+const transportReady = computed(
   () =>
     !isStatic.value &&
     hasRelease.value &&
@@ -100,9 +107,18 @@ const canPlay = computed(
     !isLoading.value &&
     !isError.value,
 );
-const canScan = computed(() => canPlay.value);
-const canPause = computed(() => canPlay.value);
-const doorDisabled = computed(() => isStatic.value);
+const canPlay = computed(() => transportReady.value);
+const canScan = computed(() => transportReady.value);
+const canStopEject = computed(() => !isStatic.value);
+const canLid = computed(() => !isStatic.value);
+
+const rewLatched = computed(
+  () => status.value === 'scanning' && props.model.scanDirection === -1,
+);
+const ffLatched = computed(() => status.value === 'scanning' && props.model.scanDirection === 1);
+const stopEjectLatched = computed(
+  () => lidOpen.value || status.value === 'paused' || status.value === 'ended',
+);
 
 const bayHint = computed(() => (lidOpen.value ? 'DROP A CASSETTE' : 'NO TAPE'));
 
@@ -119,8 +135,14 @@ const playAriaLabel = computed(() => {
   }
 });
 
-const doorAriaLabel = computed(() =>
-  lidOpen.value ? '关闭舱门 / Close cassette door' : '打开舱门 / Open cassette door',
+const stopEjectAriaLabel = computed(() => {
+  if (lidOpen.value) return '关闭舱盖 / Close cassette lid';
+  if (isPlaying.value || isScanning.value) return '停止 / Stop';
+  return '停止并弹出 / Stop / Eject — open the cassette lid';
+});
+
+const lidAriaLabel = computed(() =>
+  lidOpen.value ? '关闭舱盖 / Close cassette lid' : '打开舱盖 / Open cassette lid',
 );
 
 const STATUS_WORDS: Record<EngineStatus, string> = {
@@ -148,107 +170,20 @@ const liveStatus = computed(() => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Hold-to-scan transport                                              */
+/* Transport intents                                                   */
 /* ------------------------------------------------------------------ */
 
-const KEYBOARD_HOLD_ID = -1_000_000;
-const holds = new Map<number, -1 | 1>();
-const heldDirection = ref<ScanDirection>(0);
-let holdListenersBound = false;
-
-function isHoldKey(key: string): boolean {
-  return key === ' ' || key === 'Spacebar' || key === 'Enter';
-}
-
-function lastHeldDirection(): ScanDirection {
-  let direction: ScanDirection = 0;
-  for (const value of holds.values()) direction = value;
-  return direction;
-}
-
-function bindHoldListeners(): void {
-  if (holdListenersBound) return;
-  window.addEventListener('pointerup', onGlobalPointerEnd, true);
-  window.addEventListener('pointercancel', onGlobalPointerEnd, true);
-  window.addEventListener('keyup', onGlobalKeyUp, true);
-  window.addEventListener('blur', onGlobalBlur);
-  holdListenersBound = true;
-}
-
-function unbindHoldListeners(): void {
-  if (!holdListenersBound) return;
-  window.removeEventListener('pointerup', onGlobalPointerEnd, true);
-  window.removeEventListener('pointercancel', onGlobalPointerEnd, true);
-  window.removeEventListener('keyup', onGlobalKeyUp, true);
-  window.removeEventListener('blur', onGlobalBlur);
-  holdListenersBound = false;
-}
-
-function endHold(id: number): void {
-  if (!holds.delete(id)) return;
-  if (holds.size === 0) {
-    heldDirection.value = 0;
-    unbindHoldListeners();
+/**
+ * Click-latched scan transport. A second click on the same direction ends
+ * the scan; clicking the other direction reverses it (the engine's scan-start
+ * handles a direction change while already scanning).
+ */
+function toggleScan(direction: -1 | 1): void {
+  if (!canScan.value) return;
+  if (status.value === 'scanning' && props.model.scanDirection === direction) {
     emit('scan-end');
     return;
   }
-  const next = lastHeldDirection();
-  if (next !== 0 && next !== heldDirection.value) {
-    heldDirection.value = next;
-    emit('scan-start', next);
-  }
-}
-
-function endAllHolds(notify: boolean): void {
-  const hadHolds = holds.size > 0;
-  holds.clear();
-  heldDirection.value = 0;
-  unbindHoldListeners();
-  if (hadHolds && notify) emit('scan-end');
-}
-
-function onGlobalPointerEnd(event: PointerEvent): void {
-  endHold(event.pointerId);
-}
-
-function onGlobalKeyUp(event: KeyboardEvent): void {
-  if (!isHoldKey(event.key)) return;
-  endHold(KEYBOARD_HOLD_ID);
-}
-
-function onGlobalBlur(): void {
-  endAllHolds(true);
-}
-
-function beginHold(direction: -1 | 1, event: PointerEvent): void {
-  if (!canScan.value) return;
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  const id = event.pointerId;
-  if (holds.get(id) === direction) return;
-  event.preventDefault();
-  holds.set(id, direction);
-  heldDirection.value = direction;
-  bindHoldListeners();
-  emit('scan-start', direction);
-  if (event.currentTarget instanceof HTMLElement) {
-    try {
-      event.currentTarget.setPointerCapture(id);
-    } catch {
-      /* Pointer capture is best-effort; the window listeners do the real work. */
-    }
-  }
-}
-
-function onScanKeyDown(direction: -1 | 1, event: KeyboardEvent): void {
-  if (!isHoldKey(event.key)) return;
-  event.preventDefault();
-  if (event.repeat || !canScan.value) return;
-  if (holds.get(KEYBOARD_HOLD_ID) === direction) {
-    return;
-  }
-  holds.set(KEYBOARD_HOLD_ID, direction);
-  heldDirection.value = direction;
-  bindHoldListeners();
   emit('scan-start', direction);
 }
 
@@ -256,58 +191,51 @@ function pressPlay(): void {
   if (canPlay.value) emit('toggle');
 }
 
-function pressStop(): void {
-  if (canPause.value) emit('pause');
+/**
+ * Period Stop/Eject key. Playing or scanning: stop. Already stopped, empty
+ * or open: the key acts as the lid release instead of inventing an extra key.
+ */
+function pressStopEject(): void {
+  if (!canStopEject.value) return;
+  if (lidOpen.value) {
+    emit('toggle-door');
+    return;
+  }
+  if (isPlaying.value || isScanning.value) {
+    emit('pause');
+    return;
+  }
+  emit('toggle-door');
 }
 
-function pressDoor(): void {
-  if (!doorDisabled.value) emit('toggle-door');
+function pressLid(): void {
+  if (!canLid.value) return;
+  emit('toggle-door');
 }
-
-const scanLatched = computed<ScanDirection>(() => {
-  if (status.value !== 'scanning') return 0;
-  if (props.model.scanDirection !== 0) return props.model.scanDirection;
-  if (heldDirection.value !== 0) return heldDirection.value;
-  return 1;
-});
-
-/** Visual latch may react to the local hold before the engine round-trips. */
-const scanPressed = computed<ScanDirection>(() => {
-  if (heldDirection.value !== 0) return heldDirection.value;
-  return scanLatched.value;
-});
-
-// If a hold becomes invalid (door opens, media leaves, loading starts, preview
-// mode) let go and tell the engine, so no stale key stays latched.
-watch(canScan, (allowed) => {
-  if (!allowed) endAllHolds(true);
-});
 
 /* ------------------------------------------------------------------ */
 /* Reel animation (rAF)                                                */
 /* ------------------------------------------------------------------ */
 
-const PLAY_LEFT_SPEED = 138; // degrees / second at the supply hub
-const PLAY_RIGHT_SPEED = 168; // take-up hub turns a little faster
+const PLAY_TOP_SPEED = 138; // degrees / second, supply hub
+const PLAY_BOTTOM_SPEED = 168; // take-up hub turns a little faster
 const SCAN_SPEED = 860; // fast wind
 
-const leftReel = ref<HTMLElement | null>(null);
-const rightReel = ref<HTMLElement | null>(null);
-let leftAngle = 0;
-let rightAngle = 0;
+const topReel = ref<HTMLElement | null>(null);
+const bottomReel = ref<HTMLElement | null>(null);
+let topAngle = 0;
+let bottomAngle = 0;
 let reelFrame = 0;
 let reelLast = 0;
 let alive = false;
 
-function scanDirectionForReels(): -1 | 0 | 1 {
-  if (props.model.scanDirection !== 0) return props.model.scanDirection;
-  if (heldDirection.value !== 0) return heldDirection.value;
-  return 1;
+function scanDirectionForReels(): -1 | 1 {
+  return props.model.scanDirection === 0 ? 1 : props.model.scanDirection;
 }
 
 function targetReelSpeeds(): [number, number] {
   if (lidOpen.value) return [0, 0];
-  if (isPlaying.value) return [PLAY_LEFT_SPEED, PLAY_RIGHT_SPEED];
+  if (isPlaying.value) return [PLAY_TOP_SPEED, PLAY_BOTTOM_SPEED];
   if (isScanning.value) {
     const direction = scanDirectionForReels();
     return [direction * SCAN_SPEED, direction * SCAN_SPEED * 1.12];
@@ -316,8 +244,8 @@ function targetReelSpeeds(): [number, number] {
 }
 
 function applyReelAngles(): void {
-  if (leftReel.value) leftReel.value.style.transform = `rotate(${leftAngle.toFixed(2)}deg)`;
-  if (rightReel.value) rightReel.value.style.transform = `rotate(${rightAngle.toFixed(2)}deg)`;
+  if (topReel.value) topReel.value.style.transform = `rotate(${topAngle.toFixed(2)}deg)`;
+  if (bottomReel.value) bottomReel.value.style.transform = `rotate(${bottomAngle.toFixed(2)}deg)`;
 }
 
 function stopReelLoop(): void {
@@ -331,8 +259,8 @@ function stopReelLoop(): void {
 function stepReels(now: number): void {
   reelFrame = 0;
   if (!alive) return;
-  const [leftSpeed, rightSpeed] = targetReelSpeeds();
-  if (leftSpeed === 0 && rightSpeed === 0) {
+  const [topSpeed, bottomSpeed] = targetReelSpeeds();
+  if (topSpeed === 0 && bottomSpeed === 0) {
     reelLast = 0;
     return;
   }
@@ -340,8 +268,8 @@ function stepReels(now: number): void {
     reelLast === 0 ? 0 : Math.min(Math.max((now - reelLast) / 1000, 0), 0.05);
   reelLast = now;
   if (delta > 0) {
-    leftAngle = (leftAngle + leftSpeed * delta) % 360;
-    rightAngle = (rightAngle + rightSpeed * delta) % 360;
+    topAngle = (topAngle + topSpeed * delta) % 360;
+    bottomAngle = (bottomAngle + bottomSpeed * delta) % 360;
     applyReelAngles();
   }
   reelFrame = requestAnimationFrame(stepReels);
@@ -349,8 +277,8 @@ function stepReels(now: number): void {
 
 function syncReelLoop(): void {
   if (!alive) return;
-  const [leftSpeed, rightSpeed] = targetReelSpeeds();
-  if (leftSpeed === 0 && rightSpeed === 0) {
+  const [topSpeed, bottomSpeed] = targetReelSpeeds();
+  if (topSpeed === 0 && bottomSpeed === 0) {
     stopReelLoop();
     return;
   }
@@ -360,7 +288,7 @@ function syncReelLoop(): void {
   }
 }
 
-watch([isPlaying, isScanning, () => props.model.scanDirection, heldDirection, lidOpen], syncReelLoop);
+watch([isPlaying, isScanning, () => props.model.scanDirection, lidOpen], syncReelLoop);
 
 onMounted(() => {
   alive = true;
@@ -370,11 +298,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   alive = false;
   stopReelLoop();
-  const midScan = holds.size > 0 || status.value === 'scanning';
-  holds.clear();
-  heldDirection.value = 0;
-  unbindHoldListeners();
-  if (midScan) emit('scan-end');
+  // A latched scan belongs to the engine; if the deck is replaced mid-scan,
+  // hand the stop back so the transport cannot remain latched without a view.
+  if (status.value === 'scanning') emit('scan-end');
 });
 </script>
 
@@ -386,8 +312,8 @@ onBeforeUnmount(() => {
       role="group"
       :aria-label="playerLabel"
     >
-      <!-- Exposed top surface: two headphone jacks and the orange hotline tab -->
-      <div class="top-edge" aria-hidden="true">
+      <!-- Fixed top surface: two headphone jacks and the orange hotline tab -->
+      <div class="top-cap" aria-hidden="true">
         <span class="jack jack--a"></span>
         <span class="jack jack--b"></span>
         <span class="top-print top-print--phones">PHONES</span>
@@ -395,97 +321,165 @@ onBeforeUnmount(() => {
       </div>
       <span class="hotline" aria-hidden="true"></span>
 
-      <!-- Deep blue front plate -->
-      <div class="front">
-        <span class="front-line" aria-hidden="true">STEREO CASSETTE PLAYER</span>
-        <span class="front-stereo" aria-hidden="true">STEREO</span>
-        <span class="front-foot" aria-hidden="true">DC 3V</span>
+      <!-- Fixed body and cassette bay behind the front lid -->
+      <div class="body-shell">
+        <div class="bay">
+          <div v-if="release" class="bay-cassette">
+            <div class="upright" :style="packStyle">
+              <span class="upright-screw upright-screw--tl" aria-hidden="true"></span>
+              <span class="upright-screw upright-screw--tr" aria-hidden="true"></span>
+              <span class="upright-screw upright-screw--bl" aria-hidden="true"></span>
+              <span class="upright-screw upright-screw--br" aria-hidden="true"></span>
 
-        <div class="window">
-          <span class="window-frame" aria-hidden="true"></span>
+              <span class="upright-reel upright-reel--top" aria-hidden="true">
+                <span ref="topReel" class="upright-reel-spin">
+                  <span class="upright-reel-pack"></span>
+                  <span class="upright-reel-hub"></span>
+                </span>
+              </span>
 
-          <div class="bay">
-            <div v-if="release" class="bay-cassette">
-              <div class="cassette" :style="packStyle">
-                <span class="cassette-screw cassette-screw--tl" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--tr" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--bl" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--br" aria-hidden="true"></span>
+              <span class="upright-reel upright-reel--bottom" aria-hidden="true">
+                <span ref="bottomReel" class="upright-reel-spin">
+                  <span class="upright-reel-pack"></span>
+                  <span class="upright-reel-hub"></span>
+                </span>
+              </span>
 
-                <div class="cassette-label">
-                  <div class="label-head" aria-hidden="true">
-                    <span>SIDE A</span>
-                    <span>{{ trackMeta }}</span>
+              <div class="upright-label">
+                <div class="upright-label-head" aria-hidden="true">SIDE A</div>
+                <div class="upright-label-main">
+                  <div class="upright-cover">
+                    <CoverArt
+                      :src="coverSource"
+                      :title="releaseTitle"
+                      :artist="releaseArtist"
+                      subtitle="SIDE A"
+                    />
                   </div>
-                  <div class="label-main">
-                    <div class="label-cover">
-                      <CoverArt
-                        :src="coverSource"
-                        :title="releaseTitle"
-                        :artist="releaseArtist"
-                        subtitle="SIDE A"
-                      />
-                    </div>
-                    <div class="label-copy">
-                      <strong class="label-title" :title="releaseTitle">{{ releaseTitle }}</strong>
-                      <span class="label-artist">{{ releaseArtist }}</span>
-                    </div>
-                  </div>
-                  <span class="label-progress" aria-hidden="true">
-                    <i :style="{ width: progressWidth }"></i>
-                  </span>
+                  <strong class="upright-title" :title="releaseTitle">{{ releaseTitle }}</strong>
+                  <span class="upright-artist">{{ releaseArtist }}</span>
                 </div>
-
-                <div class="reel-window" aria-hidden="true">
-                  <span class="reel reel--left">
-                    <span ref="leftReel" class="reel-spin">
-                      <span class="reel-pack"></span>
-                      <span class="reel-hub"></span>
-                    </span>
-                  </span>
-                  <span class="reel reel--right">
-                    <span ref="rightReel" class="reel-spin">
-                      <span class="reel-pack"></span>
-                      <span class="reel-hub"></span>
-                    </span>
-                  </span>
-                </div>
+                <span class="upright-progress" aria-hidden="true">
+                  <i :style="{ width: progressWidth }"></i>
+                </span>
               </div>
-            </div>
-
-            <div v-else class="bay-empty">
-              <span class="bay-hint">{{ bayHint }}</span>
-              <span class="bay-capstan bay-capstan--left" aria-hidden="true"></span>
-              <span class="bay-capstan bay-capstan--right" aria-hidden="true"></span>
             </div>
           </div>
 
-          <!-- The tinted front lid: a real button, hinged on its left edge. -->
-          <button
-            type="button"
-            class="door"
-            :class="{ 'is-open': lidOpen }"
-            :disabled="doorDisabled"
-            :aria-label="doorAriaLabel"
-            :title="doorAriaLabel"
-            :aria-pressed="lidOpen ? 'true' : 'false'"
-            @click="pressDoor"
-          >
-            <span class="door-face door-face--front" aria-hidden="true">
-              <span class="door-pull"></span>
-              <span class="door-glare"></span>
-            </span>
-            <span class="door-face door-face--back" aria-hidden="true">
-              <span class="door-back-well"></span>
-            </span>
-          </button>
-
-          <span class="window-hinge window-hinge--top" aria-hidden="true"></span>
-          <span class="window-hinge window-hinge--bottom" aria-hidden="true"></span>
+          <div v-else class="bay-empty">
+            <span class="bay-hint" :class="{ 'is-wide': lidOpen }">{{ bayHint }}</span>
+            <span class="bay-capstan bay-capstan--top" aria-hidden="true"></span>
+            <span class="bay-capstan bay-capstan--bottom" aria-hidden="true"></span>
+          </div>
         </div>
       </div>
 
-      <!-- Brushed silver side strip: the five mechanical transport keys -->
+      <!-- The entire blue front panel is the lid, hinged on its left long edge -->
+      <div class="lid-stage">
+        <button
+          type="button"
+          class="lid"
+          :class="{ 'is-open': lidOpen }"
+          :disabled="!canLid"
+          :aria-label="lidAriaLabel"
+          :title="lidAriaLabel"
+          :aria-pressed="lidOpen ? 'true' : 'false'"
+          @click="pressLid"
+        >
+          <span class="lid-face lid-face--front" aria-hidden="true">
+            <svg
+              class="lid-plate"
+              viewBox="0 0 146 200"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <defs>
+                <linearGradient id="classic-lid-blue" x1="0" y1="0" x2="0.9" y2="1">
+                  <stop offset="0" stop-color="#3e69af" />
+                  <stop offset="0.32" stop-color="#2b5192" />
+                  <stop offset="0.66" stop-color="#1c3a70" />
+                  <stop offset="1" stop-color="#0f2447" />
+                </linearGradient>
+                <radialGradient id="classic-lid-sheen" cx="0.16" cy="0" r="1">
+                  <stop offset="0" stop-color="#b8d4f5" stop-opacity="0.34" />
+                  <stop offset="0.55" stop-color="#9bc0ec" stop-opacity="0.08" />
+                  <stop offset="1" stop-color="#9bc0ec" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+              <path
+                fill-rule="evenodd"
+                clip-rule="evenodd"
+                d="M 8 0 H 144 Q 146 0 146 2 V 198 Q 146 200 144 200 H 10 Q 0 200 0 190 V 8 Q 0 0 8 0 Z M 55 40 H 91 Q 93 40 93 42 V 168 Q 93 170 91 170 H 55 Q 53 170 53 168 V 42 Q 53 40 55 40 Z"
+                fill="url(#classic-lid-blue)"
+              />
+              <path
+                fill-rule="evenodd"
+                clip-rule="evenodd"
+                d="M 8 0 H 144 Q 146 0 146 2 V 198 Q 146 200 144 200 H 10 Q 0 200 0 190 V 8 Q 0 0 8 0 Z M 55 40 H 91 Q 93 40 93 42 V 168 Q 93 170 91 170 H 55 Q 53 170 53 168 V 42 Q 53 40 55 40 Z"
+                fill="url(#classic-lid-sheen)"
+              />
+            </svg>
+
+            <span class="lid-print">STEREO CASSETTE PLAYER</span>
+            <span class="lid-model">TPS-L2</span>
+            <span class="lid-stereo">STEREO</span>
+
+            <span class="lid-glass">
+              <span class="lid-glare"></span>
+            </span>
+            <span class="lid-bezel"></span>
+
+            <svg
+              class="lid-arrow"
+              viewBox="0 0 18 56"
+              preserveAspectRatio="xMidYMid meet"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M9 2 16 16H12V54H6V16H2Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+            </svg>
+
+            <span class="lid-foot">DC 3V</span>
+          </span>
+
+          <span class="lid-face lid-face--back" aria-hidden="true">
+            <svg
+              class="lid-plate"
+              viewBox="0 0 146 200"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <defs>
+                <linearGradient id="classic-lid-back" x1="0" y1="0" x2="0.8" y2="1">
+                  <stop offset="0" stop-color="#22354d" />
+                  <stop offset="0.45" stop-color="#0d1723" />
+                  <stop offset="1" stop-color="#060b12" />
+                </linearGradient>
+              </defs>
+              <path
+                fill-rule="evenodd"
+                clip-rule="evenodd"
+                d="M 8 0 H 144 Q 146 0 146 2 V 198 Q 146 200 144 200 H 10 Q 0 200 0 190 V 8 Q 0 0 8 0 Z M 55 40 H 91 Q 93 40 93 42 V 168 Q 93 170 91 170 H 55 Q 53 170 53 168 V 42 Q 53 40 55 40 Z"
+                fill="url(#classic-lid-back)"
+              />
+            </svg>
+            <span class="lid-back-frame"></span>
+          </span>
+        </button>
+      </div>
+
+      <span class="hinge hinge--top" aria-hidden="true"></span>
+      <span class="hinge hinge--bottom" aria-hidden="true"></span>
+
+      <!-- Brushed silver side strip: four transport keys, top to bottom -->
       <div class="strip">
         <span class="strip-screw strip-screw--top" aria-hidden="true"></span>
         <span class="strip-screw strip-screw--bottom" aria-hidden="true"></span>
@@ -495,14 +489,12 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="key key--scan"
-            :class="{ 'is-latched': scanPressed === -1 }"
+            :class="{ 'is-latched': rewLatched }"
             :disabled="!canScan"
-            aria-label="快退，按住扫描 / Rewind — hold to scan"
-            title="Rewind — hold to scan"
-            :aria-pressed="scanLatched === -1 ? 'true' : 'false'"
-            @pointerdown="beginHold(-1, $event)"
-            @keydown="onScanKeyDown(-1, $event)"
-            @contextmenu.prevent
+            aria-label="快退 / Rewind"
+            title="Rewind"
+            :aria-pressed="rewLatched ? 'true' : 'false'"
+            @click="toggleScan(-1)"
           >
             <span class="key-cap">
               <svg class="key-icon" viewBox="0 0 18 12" aria-hidden="true" focusable="false">
@@ -524,7 +516,7 @@ onBeforeUnmount(() => {
           >
             <span class="key-cap">
               <svg class="key-icon" viewBox="0 0 18 12" aria-hidden="true" focusable="false">
-                <path d="M3.2 1.2 15.8 6 3.2 10.8Z" />
+                <path d="M3.2 1.2 16.8 6 3.2 10.8Z" />
               </svg>
               <span class="key-legend" aria-hidden="true">PLAY</span>
             </span>
@@ -533,14 +525,12 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="key key--scan"
-            :class="{ 'is-latched': scanPressed === 1 }"
+            :class="{ 'is-latched': ffLatched }"
             :disabled="!canScan"
-            aria-label="快进，按住扫描 / Fast forward — hold to scan"
-            title="Fast forward — hold to scan"
-            :aria-pressed="scanLatched === 1 ? 'true' : 'false'"
-            @pointerdown="beginHold(1, $event)"
-            @keydown="onScanKeyDown(1, $event)"
-            @contextmenu.prevent
+            aria-label="快进 / Fast forward"
+            title="Fast forward"
+            :aria-pressed="ffLatched ? 'true' : 'false'"
+            @click="toggleScan(1)"
           >
             <span class="key-cap">
               <svg class="key-icon" viewBox="0 0 18 12" aria-hidden="true" focusable="false">
@@ -552,37 +542,23 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            class="key"
-            :class="{ 'is-latched': status === 'paused' || status === 'ended' }"
-            :disabled="!canPause"
-            aria-label="停止 / Stop"
-            title="Stop"
-            :aria-pressed="status === 'paused' || status === 'ended' ? 'true' : 'false'"
-            @click="pressStop"
+            class="key key--stop-eject"
+            :class="{ 'is-latched': stopEjectLatched }"
+            :disabled="!canStopEject"
+            :aria-label="stopEjectAriaLabel"
+            :title="stopEjectAriaLabel"
+            :aria-pressed="stopEjectLatched ? 'true' : 'false'"
+            @click="pressStopEject"
           >
             <span class="key-cap">
               <svg class="key-icon" viewBox="0 0 18 12" aria-hidden="true" focusable="false">
-                <rect x="4" y="2.2" width="10" height="7.6" rx="1" />
+                <path d="M9 0.8 3.4 5.4h11.2Z" />
+                <rect x="5.2" y="6.4" width="7.6" height="4.4" rx="0.8" />
               </svg>
-              <span class="key-legend" aria-hidden="true">STOP</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="key"
-            :class="{ 'is-latched': lidOpen }"
-            :disabled="doorDisabled"
-            aria-label="弹出并开关舱门 / Eject — open or close the cassette door"
-            title="Eject / Open — cassette door"
-            :aria-pressed="lidOpen ? 'true' : 'false'"
-            @click="pressDoor"
-          >
-            <span class="key-cap">
-              <svg class="key-icon" viewBox="0 0 18 12" aria-hidden="true" focusable="false">
-                <path d="M9 1 1.8 6.9h14.4ZM2.6 8.4h12.8v2.1H2.6Z" />
-              </svg>
-              <span class="key-legend" aria-hidden="true">EJECT</span>
+              <span class="key-legend key-legend--stack" aria-hidden="true">
+                <span>STOP</span>
+                <span>EJECT</span>
+              </span>
             </span>
           </button>
         </div>
@@ -602,8 +578,6 @@ onBeforeUnmount(() => {
   position: relative;
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
   background: transparent;
   color: #ecf4fb;
   font-family: var(--font-sans);
@@ -611,52 +585,54 @@ onBeforeUnmount(() => {
 }
 
 .player {
-  position: relative;
-  width: 230px;
+  position: absolute;
+  top: 8px;
+  left: 146px;
+  width: 170px;
   height: 224px;
   isolation: isolate;
   pointer-events: none;
 }
 
-/* Soft contact shadow under the body. */
+/* Soft contact shadow under the lower edge. */
 .player::after {
   content: '';
   position: absolute;
   z-index: 0;
-  right: 10px;
-  bottom: -6px;
-  left: 10px;
-  height: 18px;
+  right: 6px;
+  bottom: -5px;
+  left: 6px;
+  height: 16px;
   background: radial-gradient(
     ellipse at 50% 45%,
-    rgba(0, 0, 0, 0.56) 0%,
-    rgba(0, 0, 0, 0.25) 44%,
+    rgba(0, 0, 0, 0.55) 0%,
+    rgba(0, 0, 0, 0.24) 44%,
     rgba(0, 0, 0, 0) 72%
   );
   pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ */
-/* Top surface: headphone jacks, hotline tab, period print             */
+/* Fixed top surface                                                   */
 /* ------------------------------------------------------------------ */
 
-.top-edge {
+.top-cap {
   position: absolute;
-  z-index: 4;
-  top: 2px;
+  z-index: 5;
+  top: 0;
   left: 0;
-  width: 186px;
-  height: 22px;
-  border-radius: 9px 3px 0 0;
+  width: 146px;
+  height: 24px;
+  border-radius: 8px 2px 0 0;
   background:
     linear-gradient(
       180deg,
       rgba(255, 255, 255, 0.3) 0%,
       rgba(255, 255, 255, 0.06) 34%,
       rgba(0, 0, 0, 0.12) 72%,
-      rgba(0, 0, 0, 0.32) 100%
+      rgba(0, 0, 0, 0.34) 100%
     ),
-    linear-gradient(180deg, #4c79bd 0%, #345fa2 48%, #254886 100%);
+    linear-gradient(180deg, #4a76b9 0%, #335a9f 48%, #23417c 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.42),
     inset 0 -1px 0 rgba(0, 0, 0, 0.38),
@@ -665,7 +641,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.top-edge::after {
+.top-cap::after {
   content: '';
   position: absolute;
   right: 0;
@@ -678,9 +654,9 @@ onBeforeUnmount(() => {
 
 .jack {
   position: absolute;
-  top: 8px;
-  width: 13px;
-  height: 7px;
+  top: 6px;
+  width: 12px;
+  height: 6.5px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at 50% 42%,
@@ -696,11 +672,11 @@ onBeforeUnmount(() => {
 }
 
 .jack--a {
-  left: 10px;
+  left: 8px;
 }
 
 .jack--b {
-  left: 26px;
+  left: 22px;
 }
 
 .top-print {
@@ -708,11 +684,11 @@ onBeforeUnmount(() => {
   top: 50%;
   transform: translateY(-50%);
   font-family: var(--font-mono);
-  font-size: 4.4px;
+  font-size: 3.8px;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.15em;
-  color: rgba(233, 243, 252, 0.68);
+  letter-spacing: 0.12em;
+  color: rgba(233, 243, 252, 0.7);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
   text-transform: uppercase;
   white-space: nowrap;
@@ -720,21 +696,21 @@ onBeforeUnmount(() => {
 }
 
 .top-print--phones {
-  left: 43px;
+  left: 38px;
 }
 
 .top-print--auto {
-  left: 74px;
+  left: 64px;
 }
 
 .hotline {
   position: absolute;
-  z-index: 6;
-  top: 0;
-  left: 151px;
-  width: 26px;
-  height: 14px;
-  border-radius: 4px 4px 2px 2px;
+  z-index: 7;
+  top: -4px;
+  left: 111px;
+  width: 28px;
+  height: 13px;
+  border-radius: 3px 3px 1px 1px;
   background: linear-gradient(180deg, #ffbe55 0%, #f39a1f 38%, #d47a0c 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
@@ -755,199 +731,74 @@ onBeforeUnmount(() => {
 }
 
 /* ------------------------------------------------------------------ */
-/* Deep blue front plate                                               */
+/* Fixed body and bay (revealed by the lid)                            */
 /* ------------------------------------------------------------------ */
 
-.front {
-  position: absolute;
-  z-index: 2;
-  top: 14px;
-  left: 0;
-  width: 186px;
-  height: 210px;
-  border-radius: 2px 0 0 13px / 2px 0 0 13px;
-  background:
-    radial-gradient(110% 80% at 12% -8%, rgba(140, 190, 245, 0.36), transparent 55%),
-    linear-gradient(
-      178deg,
-      rgba(255, 255, 255, 0.18) 0%,
-      rgba(255, 255, 255, 0.03) 16%,
-      rgba(0, 0, 0, 0.1) 72%,
-      rgba(0, 0, 0, 0.3) 100%
-    ),
-    linear-gradient(165deg, #2f59a0 0%, #274c8c 32%, #1b3970 62%, #112852 86%, #0c1f40 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(180, 210, 245, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.45),
-    0 7px 12px rgba(0, 0, 0, 0.34);
-}
-
-.front::before {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  border-radius: inherit;
-  background: url('/textures/brushed.png') center / cover;
-  opacity: 0.32;
-  mix-blend-mode: soft-light;
-  pointer-events: none;
-}
-
-.front-line {
-  position: absolute;
-  z-index: 2;
-  top: 11px;
-  left: 9px;
-  font-family: var(--font-mono);
-  font-size: 4.8px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.17em;
-  color: rgba(235, 244, 253, 0.6);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.front-stereo {
-  position: absolute;
-  z-index: 2;
-  top: 17px;
-  left: 8px;
-  padding-left: 0.22em;
-  font-family: var(--font-sans);
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 0.95;
-  letter-spacing: 0.22em;
-  color: transparent;
-  -webkit-text-stroke: 0.7px rgba(232, 242, 252, 0.78);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-@supports not (-webkit-text-stroke: 1px #000) {
-  .front-stereo {
-    color: rgba(232, 242, 252, 0.78);
-  }
-}
-
-.front-foot {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  bottom: 9px;
-  left: 0;
-  font-family: var(--font-mono);
-  font-size: 5px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.22em;
-  color: rgba(235, 244, 253, 0.55);
-  text-align: center;
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-/* ------------------------------------------------------------------ */
-/* Front window, bay and left-hinged tinted lid                        */
-/* ------------------------------------------------------------------ */
-
-.window {
-  position: absolute;
-  z-index: 3;
-  top: 42px;
-  left: 7px;
-  width: 170px;
-  height: 134px;
-  perspective: 900px;
-  perspective-origin: 50% 50%;
-}
-
-.window-frame {
+.body-shell {
   position: absolute;
   z-index: 1;
-  inset: 0;
-  border-radius: 9px;
-  background:
-    linear-gradient(
-      158deg,
-      #37495c 0%,
-      #16232f 32%,
-      #070d14 70%,
-      #03070b 100%
-    );
+  top: 24px;
+  left: 0;
+  width: 146px;
+  height: 200px;
+  border-radius: 0 0 0 10px;
+  background: linear-gradient(160deg, #1a2c48 0%, #0d1a2d 45%, #060c15 100%);
   box-shadow:
-    inset 0 1px 0 rgba(224, 240, 252, 0.3),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
-    inset 0 0 0 2px rgba(255, 255, 255, 0.04),
-    0 0 0 1px rgba(4, 9, 15, 0.9),
-    0 3px 6px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 1px rgba(159, 195, 235, 0.12),
+    inset 0 2px 6px rgba(0, 0, 0, 0.5),
+    0 8px 14px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
 }
 
 .bay {
   position: absolute;
-  z-index: 2;
-  inset: 4px;
+  inset: 3px;
   overflow: hidden;
-  border-radius: 6px;
-  background:
-    radial-gradient(ellipse at 50% 38%, #2b3946 0%, #131c24 52%, #070c11 100%);
+  border-radius: 0 0 0 8px;
+  background: radial-gradient(ellipse at 50% 45%, #182433 0%, #0b1119 56%, #05080d 100%);
   box-shadow:
-    inset 0 2px 8px rgba(0, 0, 0, 0.86),
-    inset 0 0 0 1px rgba(201, 226, 246, 0.11),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.bay::after {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  border-radius: inherit;
-  background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.4), transparent 22%, transparent 78%, rgba(0, 0, 0, 0.3)),
-    linear-gradient(112deg, rgba(255, 255, 255, 0.05) 0%, transparent 26%, transparent 76%, rgba(0, 0, 0, 0.1) 100%);
-  pointer-events: none;
+    inset 0 3px 9px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 1px rgba(200, 225, 250, 0.08);
 }
 
 .bay-empty {
   position: absolute;
-  z-index: 1;
   inset: 0;
 }
 
 .bay-hint {
   position: absolute;
-  top: 37%;
+  top: 46%;
   left: 50%;
   transform: translateX(-50%);
   font-family: var(--font-mono);
-  font-size: 6.6px;
+  font-size: 4.8px;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.2em;
-  color: rgba(224, 238, 249, 0.52);
+  letter-spacing: 0.12em;
+  color: rgba(224, 238, 249, 0.58);
   text-align: center;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
   white-space: nowrap;
-  transition: color 0.25s ease;
+  transition:
+    font-size 0.2s ease,
+    letter-spacing 0.2s ease,
+    color 0.2s ease;
 }
 
-.player.is-open .bay-hint {
-  color: rgba(240, 248, 254, 0.8);
+.bay-hint.is-wide {
+  font-size: 6.5px;
+  letter-spacing: 0.17em;
+  color: rgba(240, 248, 254, 0.82);
 }
 
 .bay-capstan {
   position: absolute;
-  top: 67.4%;
-  width: 11px;
-  height: 11px;
-  margin-top: -5.5px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  transform: translateY(-50%);
   border-radius: 50%;
   background: radial-gradient(
     circle at 38% 32%,
@@ -963,395 +814,16 @@ onBeforeUnmount(() => {
   opacity: 0.86;
 }
 
-.bay-capstan--left {
-  left: 30.9%;
-  transform: translateX(-50%);
+.bay-capstan--top {
+  top: 24.7%;
 }
 
-.bay-capstan--right {
-  left: 69.1%;
-  transform: translateX(-50%);
-}
-
-/* The lid: a real button, hinged along its left edge. */
-.door {
-  position: absolute;
-  z-index: 3;
-  inset: 4px;
-  width: auto;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: transparent;
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  -webkit-appearance: none;
-  appearance: none;
-  transform-origin: 0% 50%;
-  transform-style: preserve-3d;
-  transform: rotateY(0deg);
-  transition: transform 540ms cubic-bezier(0.22, 0.72, 0.18, 1);
-}
-
-.door.is-open {
-  transform: rotateY(-98deg);
-}
-
-.door:disabled {
-  cursor: default;
-  pointer-events: none;
-}
-
-.door-face {
-  position: absolute;
-  inset: 0;
-  display: block;
-  overflow: hidden;
-  border-radius: inherit;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.door-face--front {
-  background:
-    linear-gradient(
-      118deg,
-      rgba(255, 255, 255, 0.16) 0%,
-      rgba(255, 255, 255, 0.04) 16%,
-      transparent 32%,
-      transparent 72%,
-      rgba(255, 255, 255, 0.05) 100%
-    ),
-    linear-gradient(
-      155deg,
-      rgba(38, 70, 100, 0.34) 0%,
-      rgba(20, 41, 63, 0.4) 42%,
-      rgba(6, 14, 24, 0.62) 100%
-    );
-  box-shadow:
-    inset 0 0 0 1px rgba(211, 234, 252, 0.42),
-    inset 0 0 0 2.5px rgba(5, 11, 18, 0.6),
-    inset 0 2px 8px rgba(0, 0, 0, 0.34);
-}
-
-.door-pull {
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  width: 3px;
-  height: 18px;
-  transform: translateY(-50%);
-  border-radius: 2px;
-  background: linear-gradient(180deg, rgba(7, 14, 22, 0.72), rgba(32, 51, 70, 0.55));
-  box-shadow:
-    inset 0 1px 1px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.14);
-  pointer-events: none;
-}
-
-.door-glare {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    108deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.06) 23%,
-    rgba(255, 255, 255, 0.2) 34%,
-    rgba(255, 255, 255, 0.04) 42%,
-    transparent 55%
-  );
-  opacity: 0.85;
-  transition: opacity 0.2s ease;
-  pointer-events: none;
-}
-
-.door:not(:disabled):hover .door-glare {
-  opacity: 1;
-}
-
-.door-face--back {
-  transform: rotateY(180deg);
-  background:
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      transparent 30%,
-      transparent 70%,
-      rgba(0, 0, 0, 0.3) 100%
-    ),
-    linear-gradient(160deg, #35495c 0%, #111b25 52%, #1c2b39 100%);
-  box-shadow:
-    inset 0 0 0 1.5px rgba(214, 232, 246, 0.42),
-    inset 0 0 0 3px rgba(6, 12, 18, 0.6),
-    inset 0 0 20px rgba(0, 0, 0, 0.6);
-}
-
-.door-back-well {
-  position: absolute;
-  inset: 12% 16%;
-  border-radius: 5px;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 45%),
-    rgba(4, 8, 12, 0.46);
-  box-shadow:
-    inset 0 2px 8px rgba(0, 0, 0, 0.66),
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.window-hinge {
-  position: absolute;
-  z-index: 4;
-  left: -2px;
-  width: 4px;
-  height: 17px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #f2f6f8, #aeb7bc 45%, #5f6a70 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
-    0 1px 2px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(8, 16, 24, 0.5);
-  pointer-events: none;
-}
-
-.window-hinge--top {
-  top: 28%;
-}
-
-.window-hinge--bottom {
-  bottom: 22%;
+.bay-capstan--bottom {
+  top: 75.3%;
 }
 
 /* ------------------------------------------------------------------ */
-/* Brushed silver side strip and key rail                              */
-/* ------------------------------------------------------------------ */
-
-.strip {
-  position: absolute;
-  z-index: 5;
-  top: 2px;
-  left: 186px;
-  width: 44px;
-  height: 222px;
-  border-radius: 2px 10px 13px 0 / 2px 10px 13px 0;
-  background:
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.52) 0%,
-      rgba(255, 255, 255, 0.08) 14%,
-      rgba(0, 0, 0, 0.03) 50%,
-      rgba(0, 0, 0, 0.26) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(228, 235, 238, 0.92) 0%,
-      rgba(198, 206, 211, 0.9) 12%,
-      rgba(167, 177, 183, 0.92) 42%,
-      rgba(199, 207, 211, 0.9) 80%,
-      rgba(155, 166, 173, 0.94) 100%
-    ),
-    url('/textures/brushed.png') center / cover,
-    #aab3b8;
-  box-shadow:
-    inset 1px 0 0 rgba(255, 255, 255, 0.7),
-    inset -1px 0 0 rgba(0, 0, 0, 0.38),
-    0 0 0 1px rgba(5, 11, 20, 0.55),
-    0 6px 10px rgba(0, 0, 0, 0.32);
-}
-
-.strip-screw {
-  position: absolute;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f4f7f6, #b1babd 48%, #5e696f 100%);
-  box-shadow:
-    0 0 0 0.7px rgba(5, 10, 15, 0.55),
-    0 0.5px 1px rgba(0, 0, 0, 0.4);
-}
-
-.strip-screw::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 20%;
-  left: 20%;
-  height: 0.6px;
-  background: #222b31;
-  transform: translateY(-50%) rotate(34deg);
-}
-
-.strip-screw--top {
-  top: 9px;
-}
-
-.strip-screw--bottom {
-  bottom: 8px;
-  transform: translateX(-50%) rotate(20deg);
-}
-
-.pilot {
-  position: absolute;
-  right: 50%;
-  bottom: 22px;
-  width: 7px;
-  height: 7px;
-  transform: translateX(50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at 38% 32%, #3c4a3f 0%, #14201a 55%, #060a08 100%);
-  box-shadow:
-    inset 0 1px 1px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(10, 18, 14, 0.65),
-    0 1px 0 rgba(255, 255, 255, 0.35);
-  transition:
-    background 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.player.is-awake .pilot {
-  background: radial-gradient(circle at 38% 32%, #d8ffe5 0%, #78d49a 35%, #2f8d54 70%, #0c2a19 100%);
-  box-shadow:
-    0 0 6px rgba(120, 220, 160, 0.55),
-    inset 0 1px 1px rgba(255, 255, 255, 0.5),
-    0 0 0 1px rgba(9, 20, 14, 0.65);
-}
-
-.key-bank {
-  position: absolute;
-  z-index: 2;
-  top: 34px;
-  left: 2px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: center;
-  width: 40px;
-  height: 142px;
-  padding: 3px 1px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, rgba(9, 17, 28, 0.85), rgba(5, 10, 17, 0.92));
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.75),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
-.key {
-  position: relative;
-  display: block;
-  flex: none;
-  width: 38px;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #e5edf2;
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.key--scan {
-  touch-action: none;
-}
-
-.key:disabled {
-  cursor: default;
-  pointer-events: none;
-}
-
-.key-cap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  width: 100%;
-  height: 100%;
-  border-radius: 4px 4px 5px 5px;
-  color: #e5edf2;
-  background:
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.26) 0%,
-      rgba(255, 255, 255, 0.04) 36%,
-      rgba(0, 0, 0, 0.24) 100%
-    ),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, #2a5373 0%, #17364f 54%, #0d2235 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-    0 2px 0 #081623,
-    0 3px 4px rgba(0, 0, 0, 0.34);
-  transition:
-    transform 70ms ease,
-    box-shadow 70ms ease,
-    filter 120ms ease;
-}
-
-.key--play .key-cap {
-  color: var(--orange-glow);
-  background:
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.3) 0%,
-      rgba(255, 255, 255, 0.05) 36%,
-      rgba(0, 0, 0, 0.24) 100%
-    ),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, #2f5f84 0%, #1b405f 54%, #0e263b 100%);
-}
-
-.key-icon {
-  display: block;
-  width: 15px;
-  height: 9px;
-  fill: currentColor;
-}
-
-.key-legend {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 5.2px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  pointer-events: none;
-}
-
-.key:not(:disabled):hover .key-cap {
-  filter: brightness(1.1);
-}
-
-.key:not(:disabled):active .key-cap,
-.key.is-latched .key-cap {
-  transform: translateY(2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 3px 5px rgba(0, 0, 0, 0.46),
-    0 0 0 #081623;
-}
-
-.key:disabled .key-cap {
-  opacity: 0.52;
-  filter: saturate(0.5) brightness(0.9);
-}
-
-/* ------------------------------------------------------------------ */
-/* Cassette inside the bay                                             */
+/* Upright cassette inside the bay                                     */
 /* ------------------------------------------------------------------ */
 
 .bay-cassette {
@@ -1359,17 +831,17 @@ onBeforeUnmount(() => {
   z-index: 1;
   top: 50%;
   left: 50%;
-  width: 158px;
-  aspect-ratio: 1.58;
+  width: 100px;
+  aspect-ratio: 1 / 1.58;
   transform: translate(-50%, -50%);
   container-type: inline-size;
 }
 
-.cassette {
+.upright {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 4.4cqw 4.4cqw 6.2cqw 6.2cqw / 3.6cqw 3.6cqw 7.4cqw 7.4cqw;
+  border-radius: 5cqw 5cqw 6.5cqw 6.5cqw / 4cqw 4cqw 8cqw 8cqw;
   background:
     linear-gradient(
       140deg,
@@ -1387,7 +859,7 @@ onBeforeUnmount(() => {
     0 1.6cqw 2.8cqw rgba(0, 0, 0, 0.5);
 }
 
-.cassette::before {
+.upright::before {
   content: '';
   position: absolute;
   z-index: 4;
@@ -1399,7 +871,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.cassette::after {
+.upright::after {
   content: '';
   position: absolute;
   z-index: 5;
@@ -1415,7 +887,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.cassette-screw {
+.upright-screw {
   position: absolute;
   z-index: 3;
   width: 1.35cqw;
@@ -1427,194 +899,44 @@ onBeforeUnmount(() => {
     0 0.2cqw 0.3cqw rgba(0, 0, 0, 0.4);
 }
 
-.cassette-screw::after {
+.upright-screw::after {
   content: '';
   position: absolute;
   top: 50%;
-  right: 20%;
-  left: 20%;
+  right: 22%;
+  left: 22%;
   height: 0.15cqw;
   background: #222b31;
   transform: translateY(-50%) rotate(34deg);
 }
 
-.cassette-screw--tl {
+.upright-screw--tl {
   top: 1.7cqw;
-  left: 2.5cqw;
+  left: 2.2cqw;
 }
 
-.cassette-screw--tr {
+.upright-screw--tr {
   top: 1.7cqw;
-  right: 2.5cqw;
+  right: 2.2cqw;
 }
 
-.cassette-screw--br::after {
-  transform: translateY(-50%) rotate(-30deg);
-}
-
-.cassette-screw--bl {
+.upright-screw--bl {
   bottom: 1.6cqw;
-  left: 2.7cqw;
+  left: 2.2cqw;
 }
 
-.cassette-screw--bl::after {
-  transform: translateY(-50%) rotate(-30deg);
-}
-
-.cassette-screw--br {
-  right: 2.7cqw;
+.upright-screw--br {
+  right: 2.2cqw;
   bottom: 1.6cqw;
 }
 
-/* Paper label --------------------------------------------------------- */
-
-.cassette-label {
+.upright-reel {
   position: absolute;
-  z-index: 2;
-  top: 4.6cqw;
-  right: 10cqw;
-  left: 10cqw;
-  display: flex;
-  flex-direction: column;
-  height: 30.2cqw;
-  overflow: hidden;
-  border-radius: 0.9cqw;
-  color: #241a11;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.2), transparent 46%),
-    url('/textures/paper.png') center / cover,
-    #e9dcc4;
-  box-shadow:
-    0 0.5cqw 1.1cqw rgba(0, 0, 0, 0.42),
-    0.15cqw 0.35cqw 0 rgba(255, 255, 255, 0.12),
-    inset 0 0 0 0.22cqw rgba(72, 48, 24, 0.16);
-}
-
-.label-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1cqw;
-  height: 5.8cqw;
-  padding: 0 2.2cqw;
-  overflow: hidden;
-  background: linear-gradient(90deg, #17344e 0%, #265474 55%, #1a3d5a 100%);
-  color: rgba(248, 238, 223, 0.92);
-  font-family: var(--font-mono);
-  font-size: 1.9cqw;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.14em;
-  white-space: nowrap;
-  box-shadow: inset 0 -0.3cqw 0 rgba(255, 154, 105, 0.5);
-}
-
-.label-main {
-  display: flex;
-  flex: 1;
-  gap: 2.6cqw;
-  min-height: 0;
-  align-items: flex-start;
-  padding: 1.8cqw 2.2cqw 1.2cqw;
-}
-
-.label-cover {
-  flex: none;
-  width: 18.2cqw;
-  height: 18.2cqw;
-  overflow: hidden;
-  border-radius: 0.7cqw;
-  background: #17120e;
-  box-shadow:
-    0 0.5cqw 1cqw rgba(0, 0, 0, 0.36),
-    0 0 0 0.22cqw rgba(48, 32, 18, 0.42);
-}
-
-/* These covers are thumbnails; keep CoverArt's fallback graphic-only. */
-.label-cover :deep(.cover-fallback .fallback-copy),
-.label-cover :deep(.cover-fallback .fallback-subtitle) {
-  display: none;
-}
-
-.label-copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.label-title {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #221810;
-  font-family: var(--font-display);
-  font-size: 5.8cqw;
-  font-weight: 600;
-  line-height: 1.02;
-  letter-spacing: -0.015em;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  text-wrap: balance;
-}
-
-.label-artist {
-  margin-top: 1cqw;
-  overflow: hidden;
-  color: #5d4834;
-  font-family: var(--font-mono);
-  font-size: 2.15cqw;
-  line-height: 1.15;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.label-progress {
-  display: block;
-  flex: none;
-  height: 0.65cqw;
-  margin: 0 2.2cqw 1.25cqw;
-  background: rgba(48, 30, 14, 0.18);
-}
-
-.label-progress > i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, var(--orange-deep), var(--orange));
-  transition: width 0.35s linear;
-}
-
-/* Reel window --------------------------------------------------------- */
-
-.reel-window {
-  position: absolute;
-  z-index: 2;
-  right: 20%;
-  bottom: 8.2cqw;
-  left: 20%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 19.2cqw;
-  padding: 0 2.4cqw;
-  overflow: hidden;
-  border-radius: 2.1cqw;
-  background:
-    radial-gradient(ellipse at 50% 36%, rgba(95, 84, 68, 0.38), transparent 62%),
-    #080c11;
-  box-shadow:
-    inset 0 1cqw 2cqw rgba(0, 0, 0, 0.86),
-    0 0 0 0.3cqw rgba(255, 255, 255, 0.08),
-    0 0.4cqw 0.8cqw rgba(0, 0, 0, 0.35);
-}
-
-.reel {
-  position: relative;
-  flex: none;
-  width: 16cqw;
-  aspect-ratio: 1;
+  z-index: 1;
+  left: 50%;
+  width: 32cqw;
+  height: 32cqw;
+  margin-left: -16cqw;
   overflow: hidden;
   border-radius: 50%;
   background: radial-gradient(circle at 42% 36%, #2c241b 0%, #100c09 62%, #060504 100%);
@@ -1623,7 +945,15 @@ onBeforeUnmount(() => {
     0 0 0 0.22cqw rgba(226, 210, 184, 0.15);
 }
 
-.reel-spin {
+.upright-reel--top {
+  top: 14cqw;
+}
+
+.upright-reel--bottom {
+  top: 112cqw;
+}
+
+.upright-reel-spin {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -1631,7 +961,7 @@ onBeforeUnmount(() => {
   will-change: transform;
 }
 
-.reel-pack {
+.upright-reel-pack {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1652,7 +982,7 @@ onBeforeUnmount(() => {
   transition: width 0.35s linear;
 }
 
-.reel-pack::after {
+.upright-reel-pack::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1668,15 +998,15 @@ onBeforeUnmount(() => {
   );
 }
 
-.reel--left .reel-spin {
-  --pack: var(--pack-left, 88%);
+.upright-reel--top .upright-reel-spin {
+  --pack: var(--pack-top, 86%);
 }
 
-.reel--right .reel-spin {
-  --pack: var(--pack-right, 48%);
+.upright-reel--bottom .upright-reel-spin {
+  --pack: var(--pack-bottom, 48%);
 }
 
-.reel-hub {
+.upright-reel-hub {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1698,6 +1028,608 @@ onBeforeUnmount(() => {
     0 0.3cqw 0.5cqw rgba(0, 0, 0, 0.5);
 }
 
+/* Vertical paper label between the two hubs. */
+.upright-label {
+  position: absolute;
+  z-index: 2;
+  top: 52cqw;
+  left: 31cqw;
+  display: flex;
+  flex-direction: column;
+  width: 38cqw;
+  height: 56cqw;
+  overflow: hidden;
+  border-radius: 0.9cqw;
+  color: #241a11;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.2), transparent 46%),
+    url('/textures/paper.png') center / cover,
+    #e9dcc4;
+  box-shadow:
+    0 0.5cqw 1.1cqw rgba(0, 0, 0, 0.42),
+    0.15cqw 0.35cqw 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 0.22cqw rgba(72, 48, 24, 0.16);
+}
+
+.upright-label-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 5.2cqw;
+  overflow: hidden;
+  background: linear-gradient(90deg, #17344e 0%, #265474 55%, #1a3d5a 100%);
+  color: rgba(248, 238, 223, 0.92);
+  font-family: var(--font-mono);
+  font-size: 1.7cqw;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  box-shadow: inset 0 -0.3cqw 0 rgba(255, 154, 105, 0.5);
+}
+
+.upright-label-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 1cqw;
+  min-height: 0;
+  padding: 1.6cqw 2cqw 1cqw;
+  text-align: center;
+}
+
+.upright-cover {
+  flex: none;
+  width: 20cqw;
+  height: 20cqw;
+  overflow: hidden;
+  border-radius: 0.7cqw;
+  background: #17120e;
+  box-shadow:
+    0 0.5cqw 1cqw rgba(0, 0, 0, 0.36),
+    0 0 0 0.22cqw rgba(48, 32, 18, 0.42);
+}
+
+/* These covers are thumbnails; keep CoverArt's fallback graphic-only. */
+.upright-cover :deep(.cover-fallback .fallback-copy),
+.upright-cover :deep(.cover-fallback .fallback-subtitle) {
+  display: none;
+}
+
+.upright-title {
+  display: -webkit-box;
+  overflow: hidden;
+  width: 100%;
+  color: #221810;
+  font-family: var(--font-display);
+  font-size: 6.2cqw;
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  text-wrap: balance;
+}
+
+.upright-artist {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  color: #5d4834;
+  font-family: var(--font-mono);
+  font-size: 2.15cqw;
+  line-height: 1.15;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.upright-progress {
+  display: block;
+  flex: none;
+  height: 0.6cqw;
+  margin: 0 2cqw 1.1cqw;
+  background: rgba(48, 30, 14, 0.18);
+}
+
+.upright-progress > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--orange-deep), var(--orange));
+  transition: width 0.35s linear;
+}
+
+/* ------------------------------------------------------------------ */
+/* The blue front lid                                                  */
+/* ------------------------------------------------------------------ */
+
+.lid-stage {
+  position: absolute;
+  z-index: 4;
+  top: 24px;
+  left: 0;
+  width: 146px;
+  height: 200px;
+  perspective: 2800px;
+  perspective-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.lid {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 146px;
+  height: 200px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: transparent;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+  transform-origin: 0% 50%;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+  transition: transform 560ms cubic-bezier(0.22, 0.72, 0.18, 1);
+}
+
+.lid.is-open {
+  transform: rotateY(-104deg);
+}
+
+.lid:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.lid-face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  pointer-events: none;
+}
+
+.lid-face--back {
+  transform: rotateY(180deg);
+}
+
+.lid-plate {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lid-print {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  font-family: var(--font-mono);
+  font-size: 4.2px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  color: rgba(235, 244, 253, 0.62);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.34);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lid-model {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  color: rgba(244, 249, 255, 0.82);
+  font-family: var(--font-mono);
+  font-size: 4.4px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.34);
+  white-space: nowrap;
+}
+
+.lid-stereo {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  left: 0;
+  padding-left: 0.2em;
+  color: transparent;
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: 0.2em;
+  text-align: center;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.65px rgba(232, 242, 252, 0.8);
+}
+
+@supports not (-webkit-text-stroke: 1px #000) {
+  .lid-stereo {
+    color: rgba(232, 242, 252, 0.8);
+  }
+}
+
+.lid-glass {
+  position: absolute;
+  top: 40px;
+  left: 53px;
+  display: block;
+  width: 40px;
+  height: 130px;
+  overflow: hidden;
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      155deg,
+      rgba(38, 70, 100, 0.26) 0%,
+      rgba(20, 41, 63, 0.14) 40%,
+      rgba(6, 14, 24, 0.3) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(22, 40, 64, 0.2) 0%,
+      rgba(10, 20, 32, 0.05) 26%,
+      rgba(4, 10, 16, 0.14) 74%,
+      rgba(0, 0, 0, 0.34) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(207, 233, 255, 0.3),
+    inset 0 2px 7px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(2, 6, 10, 0.55);
+  pointer-events: none;
+}
+
+.lid-glare {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 23%,
+    rgba(255, 255, 255, 0.2) 34%,
+    rgba(255, 255, 255, 0.04) 42%,
+    transparent 55%
+  );
+  opacity: 0.85;
+  transition: opacity 0.2s ease;
+}
+
+.lid-bezel {
+  position: absolute;
+  top: 38px;
+  left: 51px;
+  display: block;
+  width: 44px;
+  height: 134px;
+  border: 1.5px solid rgba(4, 10, 17, 0.9);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.lid-arrow {
+  position: absolute;
+  top: 79px;
+  left: 100px;
+  display: block;
+  width: 16px;
+  height: 52px;
+  color: rgba(222, 236, 250, 0.84);
+  transition: color 0.2s ease;
+  pointer-events: none;
+}
+
+.lid:not(:disabled):hover .lid-arrow {
+  color: rgba(255, 255, 255, 0.98);
+}
+
+.lid:not(:disabled):hover .lid-glare {
+  opacity: 1;
+}
+
+.lid-foot {
+  position: absolute;
+  right: 0;
+  bottom: 7px;
+  left: 0;
+  color: rgba(235, 244, 253, 0.55);
+  font-family: var(--font-mono);
+  font-size: 4.4px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lid-back-frame {
+  position: absolute;
+  top: 38px;
+  left: 51px;
+  display: block;
+  width: 44px;
+  height: 134px;
+  border: 1.5px solid rgba(164, 190, 217, 0.28);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+/* Hinge barrels on the fixed left long edge. */
+.hinge {
+  position: absolute;
+  z-index: 7;
+  left: -2px;
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #f0f4f6, #a6b0b6 45%, #5d686f 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(8, 16, 24, 0.5);
+  pointer-events: none;
+}
+
+.hinge--top {
+  top: 62px;
+}
+
+.hinge--bottom {
+  top: 172px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Silver side strip and four transport keys                           */
+/* ------------------------------------------------------------------ */
+
+.strip {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 146px;
+  width: 24px;
+  height: 224px;
+  border-radius: 0 8px 9px 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.08) 12%,
+      rgba(0, 0, 0, 0.03) 50%,
+      rgba(0, 0, 0, 0.26) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(228, 235, 238, 0.92) 0%,
+      rgba(198, 206, 211, 0.9) 14%,
+      rgba(167, 177, 183, 0.92) 44%,
+      rgba(199, 207, 211, 0.9) 80%,
+      rgba(155, 166, 173, 0.94) 100%
+    ),
+    url('/textures/brushed.png') center / cover,
+    #aab3b8;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.72),
+    inset -1px 0 0 rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(5, 11, 20, 0.55),
+    0 6px 10px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+.strip-screw {
+  position: absolute;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f4f7f6, #b1babd 48%, #5e696f 100%);
+  box-shadow:
+    0 0 0 0.6px rgba(5, 10, 15, 0.55),
+    0 0.5px 1px rgba(0, 0, 0, 0.4);
+}
+
+.strip-screw::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 20%;
+  left: 20%;
+  height: 0.5px;
+  background: #222b31;
+  transform: translateY(-50%) rotate(34deg);
+}
+
+.strip-screw--top {
+  top: 8px;
+}
+
+.strip-screw--bottom {
+  bottom: 8px;
+  transform: translateX(-50%) rotate(20deg);
+}
+
+.pilot {
+  position: absolute;
+  right: 50%;
+  bottom: 22px;
+  width: 6px;
+  height: 6px;
+  transform: translateX(50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #3c4a3f 0%, #14201a 55%, #060a08 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(10, 18, 14, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.player.is-awake .pilot {
+  background: radial-gradient(circle at 38% 32%, #d8ffe5 0%, #78d49a 35%, #2f8d54 70%, #0c2a19 100%);
+  box-shadow:
+    0 0 5px rgba(120, 220, 160, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5),
+    0 0 0 1px rgba(9, 20, 14, 0.65);
+}
+
+.key-bank {
+  position: absolute;
+  z-index: 2;
+  top: 32px;
+  left: 1px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  width: 22px;
+  height: 114px;
+  padding: 3px 1px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(9, 17, 28, 0.86), rgba(5, 10, 17, 0.93));
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.key {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #e5edf2;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.key:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.key-cap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7px;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px 3px 4px 4px;
+  color: #e5edf2;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.26) 0%,
+      rgba(255, 255, 255, 0.04) 36%,
+      rgba(0, 0, 0, 0.24) 100%
+    ),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #2a5373 0%, #17364f 54%, #0d2235 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 2px 0 #081623,
+    0 2.5px 3px rgba(0, 0, 0, 0.34);
+  transition:
+    transform 70ms ease,
+    box-shadow 70ms ease,
+    filter 120ms ease;
+}
+
+.key--play .key-cap {
+  color: var(--orange-glow);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.3) 0%,
+      rgba(255, 255, 255, 0.05) 36%,
+      rgba(0, 0, 0, 0.24) 100%
+    ),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #2f5f84 0%, #1b405f 54%, #0e263b 100%);
+}
+
+.key-icon {
+  display: block;
+  width: 12px;
+  height: 8px;
+  fill: currentColor;
+}
+
+.key-legend {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 4.2px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.key-legend--stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5px;
+  font-size: 3.1px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+}
+
+.key:not(:disabled):hover .key-cap {
+  filter: brightness(1.1);
+}
+
+.key:not(:disabled):active .key-cap,
+.key.is-latched .key-cap {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 3px 5px rgba(0, 0, 0, 0.46),
+    0 0 0 #081623;
+}
+
+.key:disabled .key-cap {
+  opacity: 0.5;
+  filter: saturate(0.45) brightness(0.9);
+}
+
 /* ------------------------------------------------------------------ */
 /* Accessibility and motion                                            */
 /* ------------------------------------------------------------------ */
@@ -1715,12 +1647,13 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .door,
+  .lid,
   .key-cap,
-  .door-glare,
+  .lid-glare,
+  .lid-arrow,
   .bay-hint,
-  .label-progress > i,
-  .reel-pack,
+  .upright-progress > i,
+  .upright-reel-pack,
   .pilot {
     transition: none;
   }

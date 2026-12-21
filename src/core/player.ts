@@ -332,8 +332,9 @@ export class PlayerEngine {
     }
   }
 
-  /** Hold-to-scan transport. Moves the program cursor without requesting every
-   * intervening stream, so scanning across a multi-BV release stays reliable. */
+  /** Latch-to-scan transport (TPS-L2-style keys). Moves the program cursor
+   * without requesting every intervening stream, so scanning across a multi-BV
+   * release stays reliable. The deck stops a latched scan at either end. */
   scanStart(direction: ScanDirection): void {
     if (direction === 0 || !this.state.release) return;
     if (!['playing', 'paused', 'ended', 'scanning'].includes(this.state.status)) return;
@@ -376,6 +377,12 @@ export class PlayerEngine {
     this.state.trackIndex = location.index;
     this.state.trackPositionMs = location.offsetMs;
     this.state.trackDurationMs = trackDurationMs(this.tracks()[location.index]);
+    // A latched REW/FF keeps moving until STOP or the end of the program.
+    // End-of-tape behaves like the Walkman's auto shut-off instead of leaving
+    // the transport spinning at the boundary forever.
+    if (this.scanBaseMs <= 0 || this.scanBaseMs >= total - 1) {
+      void this.finishScan();
+    }
   }
 
   private async finishScan(): Promise<void> {

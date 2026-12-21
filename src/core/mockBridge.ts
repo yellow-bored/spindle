@@ -59,7 +59,7 @@ function demoLibrary(): Release[] {
       ...base,
       id: 'rel_mock_night_drive',
       title: 'Night Drive',
-      artist: 'Spindle Sessions',
+      artist: 'Night Shift',
       kind: 'album',
       coverUrl: '/demo/cover-tape.png',
       tracks: [
@@ -173,7 +173,7 @@ export const mockBridge: AppBridge = {
       library: { releases: clone(store.releases) },
       settings: clone(store.settings),
       proxyBaseUrl: window.location.origin,
-      version: '0.3.0',
+      version: '0.4.0',
       clickThrough,
     };
   },

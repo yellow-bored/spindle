@@ -73,42 +73,44 @@ function closeFromScrim(event: PointerEvent): void {
 </template>
 
 <style scoped>
+/* Service panels are full-bleed paper pages. The old centered/right-aligned
+   card with a dark scrim left an asymmetric black gutter that read as leftover
+   window size; filling the whole workspace removes that artifact. */
 .sheet-scrim {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: flex;
-  justify-content: flex-end;
   align-items: stretch;
-  padding: 26px 28px;
-  background: #15120f;
-  overflow-y: auto;
+  justify-content: stretch;
+  padding: 0;
+  background: #e7dac2;
+  overflow: hidden;
 }
 
 .sheet-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-self: center;
-  width: 540px;
-  max-height: calc(100vh - 52px);
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  max-height: none;
   overflow: hidden;
-  border-radius: 5px 5px 5px 5px;
+  border-radius: 0;
   color: #2b1f15;
   background:
     linear-gradient(115deg, rgba(255, 255, 255, 0.34), transparent 30%, transparent 78%, rgba(79, 52, 27, 0.07)),
     url('/textures/paper.png') center / cover,
     #e7dac2;
-  border: 1px solid rgba(45, 29, 17, 0.32);
+  border: 0;
   box-shadow: none;
 }
 
-.sheet-card.size-sm {
-  width: 430px;
-}
-
+.sheet-card.size-sm,
 .sheet-card.size-lg {
-  width: 610px;
+  width: 100%;
 }
 
 .sheet-card::before {
@@ -142,7 +144,7 @@ function closeFromScrim(event: PointerEvent): void {
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
-  padding: 26px 28px 18px 34px;
+  padding: 30px 42px 20px 48px;
   border-bottom: 1px solid rgba(58, 42, 29, 0.18);
 }
 
@@ -173,7 +175,7 @@ function closeFromScrim(event: PointerEvent): void {
 
 .sheet-heading p {
   margin: 2px 0 0;
-  max-width: 440px;
+  max-width: 600px;
   color: rgba(48, 33, 21, 0.64);
   font-size: 11.5px;
   line-height: 1.65;
@@ -205,7 +207,7 @@ function closeFromScrim(event: PointerEvent): void {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 28px 24px 34px;
+  padding: 14px 42px 28px 48px;
   scrollbar-width: thin;
   scrollbar-color: rgba(77, 52, 30, 0.26) transparent;
 }
@@ -226,7 +228,7 @@ function closeFromScrim(event: PointerEvent): void {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  padding: 14px 28px 16px 34px;
+  padding: 16px 42px 18px 48px;
   border-top: 1px solid rgba(58, 42, 29, 0.18);
   background: rgba(93, 63, 34, 0.04);
 }
@@ -249,7 +251,7 @@ function closeFromScrim(event: PointerEvent): void {
 .sheet-enter-from .sheet-card,
 .sheet-leave-to .sheet-card {
   opacity: 0;
-  transform: translateY(16px) scale(0.985);
+  transform: none;
 }
 
 .tone-dark {

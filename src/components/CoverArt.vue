@@ -45,7 +45,7 @@ const fallbackStyle = computed(() => ({
       <div class="fallback-disc" />
       <div class="fallback-rule" />
       <div class="fallback-copy">
-        <span class="fallback-kicker">SPINDLE EDITION</span>
+        <span class="fallback-kicker">HIGH FIDELITY</span>
         <span class="fallback-title">{{ title }}</span>
         <span class="fallback-artist">{{ artist || 'Unknown artist' }}</span>
       </div>

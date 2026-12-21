@@ -46,7 +46,7 @@ python scripts/generate_assets.py
 | `servo.wav` | CD 装载/开合 |
 | `needle.wav` | 黑胶落针 |
 | `end.wav` | 一张唱片播放结束的轻响 |
-| `motor.wav` | 磁带按住扫描时的电机循环声（2 秒） |
+| `motor.wav` | 磁带锁存扫描时的电机循环声（2 秒） |
 
 公共按钮声由 `src/PetApp.vue` 的全局 capture 监听触发；装载音由 `insertReleaseIntoDeck` 按当前形式触发，开舱/换形式/取盘由 `onToggleDoor` 与 `ejectCurrentMedia` 触发；扫描电机声由 `syncMotor` 随引擎扫描状态启动/停止。全部可在“调校 → 机械音效”关闭。
 
@@ -82,7 +82,7 @@ npm 依赖：
 
 `public/demo/` 只给浏览器预览的 `mockBridge` 使用：
 
-- 三张程序化封面（Night Drive / Small Hours / Low Tide）
+- 三张程序化封面（Night Drive / Small Hours / Low Tide；副题 Night Shift 01 / The Blue Tapes 02 / Harbour Radio 03，顶部为 HIGH FIDELITY 而非应用名）
 - 三段程序化合成的短音轨（26s / 22s / 24s）
 
 它们不会写入 Tauri 曲库。真实应用通过 B 站接口导入内容，并把封面缓存到 `%APPDATA%\com.spindle.desktop\covers`。

@@ -181,12 +181,12 @@ function onItemClick(release: Release): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 16px;
-  height: 24px;
+  gap: 3px;
+  width: 22px;
+  height: 28px;
   flex: none;
   cursor: grab;
-  opacity: 0.5;
+  opacity: 0.68;
 }
 
 .shelf-grip:active {
@@ -195,7 +195,7 @@ function onItemClick(release: Release): void {
 
 .shelf-grip i {
   width: 2px;
-  height: 9px;
+  height: 11px;
   border-radius: 2px;
   background: var(--cream-dim);
 }

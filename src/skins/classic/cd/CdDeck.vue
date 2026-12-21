@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
- * Classic CD — a compact dark top-loading portable CD player, D-50-inspired (1984).
+ * Classic CD — a compact dark top-loading portable CD player, early 1990s.
  *
  * The deck is a pure skin: it reads `model` and emits intents only. The lid is
  * driven by the application through `doorOpen`; opening/closing the lid never
  * emits `toggle`, so media can be inserted with the transport still stopped.
+ *
+ * Opening ritual: the triangular OPEN key unlatches the lid, and only while the
+ * lid is closed. The closed lid is not an opening control. Once the lid is open
+ * the OPEN key is disabled, and pressing/clicking the raised lid closes it.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import CoverArt from '../../../components/CoverArt.vue';
@@ -64,7 +68,10 @@ const canStop = computed(
     !lidOpen.value &&
     (isPlaying.value || status.value === 'paused' || isScanning.value),
 );
-const canDoor = computed(() => interactive.value);
+/** OPEN only unlatches a closed lid. */
+const canOpenDoor = computed(() => interactive.value && !lidOpen.value);
+/** The lid is only a close control once it is raised. */
+const canCloseLid = computed(() => interactive.value && lidOpen.value);
 
 const modeText = computed(() => {
   if (isError.value) return 'ERR';
@@ -164,8 +171,13 @@ watch([status, lidOpen], () => kickSpin());
 /* Transport intents                                                   */
 /* ------------------------------------------------------------------ */
 
-function onToggleDoor(): void {
-  if (canDoor.value) emit('toggle-door');
+function onOpenClick(): void {
+  if (canOpenDoor.value) emit('toggle-door');
+}
+
+/** A raised lid can be pressed shut; the closed lid is not an opening control. */
+function onLidClick(): void {
+  if (canCloseLid.value) emit('toggle-door');
 }
 
 function onToggle(): void {
@@ -210,9 +222,12 @@ onBeforeUnmount(() => {
     <div class="cd-player" role="group" aria-label="便携式 CD 播放器">
       <div class="cd-shadow" aria-hidden="true"></div>
 
-      <!-- Top surface: one huge round lid over the disc bay. -->
+      <!-- Near-square top face with the large circular lid. -->
       <div class="cd-top">
         <span class="cd-top-grain" aria-hidden="true"></span>
+
+        <span class="cd-model-print" aria-hidden="true">D-50</span>
+        <span class="cd-bass" aria-hidden="true">BASS</span>
 
         <div class="cd-lid-bay">
           <div class="cd-bay" aria-hidden="true">
@@ -248,22 +263,34 @@ onBeforeUnmount(() => {
 
           <span class="cd-bay-shade" aria-hidden="true"></span>
 
+          <!-- Closed: disabled. Open: pressing the raised lid closes it. -->
           <button
             type="button"
             class="cd-lid"
             :class="{ 'is-open': lidOpen }"
-            :disabled="!canDoor"
-            :aria-label="lidOpen ? '合上舱盖' : '打开舱盖'"
-            @click="onToggleDoor"
+            :disabled="!canCloseLid"
+            :aria-label="lidOpen ? '合上舱盖' : '舱盖已关闭，按 OPEN 键打开'"
+            @click="onLidClick"
           >
             <span class="cd-lid-face" aria-hidden="true"></span>
-            <span class="cd-lid-window" aria-hidden="true"></span>
-            <span class="cd-lid-glare" aria-hidden="true"></span>
-            <span class="cd-lid-ring" aria-hidden="true"></span>
-            <span class="cd-lid-print" aria-hidden="true">
-              <span class="cd-lid-print-name">COMPACT DISC</span>
-              <span class="cd-lid-print-type">DIGITAL AUDIO</span>
+            <span class="cd-lid-glass" aria-hidden="true"></span>
+
+            <span class="cd-lid-print cd-lid-print--player" aria-hidden="true">
+              <span class="cd-print-cd">CD</span>
+              <span class="cd-print-player">COMPACT PLAYER</span>
             </span>
+
+            <span class="cd-lid-print cd-lid-print--logo" aria-hidden="true">
+              <span class="cd-logo-top">COMPACT</span>
+              <span class="cd-logo-main">DISC</span>
+              <span class="cd-logo-sub">DIGITAL AUDIO</span>
+            </span>
+
+            <span class="cd-lid-inner" aria-hidden="true">
+              <span class="cd-lid-inner-label"></span>
+            </span>
+
+            <span class="cd-lid-ring" aria-hidden="true"></span>
           </button>
 
           <span class="cd-hinge cd-hinge--left" aria-hidden="true"></span>
@@ -273,11 +300,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="cd-open-key"
-          :disabled="!canDoor"
-          :aria-pressed="lidOpen"
-          aria-label="打开或合上舱盖"
+          :disabled="!canOpenDoor"
+          :aria-label="lidOpen ? '舱盖已打开' : '打开舱盖'"
           title="OPEN"
-          @click="onToggleDoor"
+          @click="onOpenClick"
         >
           <span class="cd-open-face" aria-hidden="true"></span>
           <span class="cd-open-label" aria-hidden="true">OPEN</span>
@@ -402,11 +428,16 @@ onBeforeUnmount(() => {
   font-family: var(--font-sans);
 }
 
+/*
+ * 210 x 240 wrapper in a 400 x 240 stage -> x = 95..305.
+ * Closed body: 210 x 234, y = 4..238 (top face 194 tall, front edge 42 tall,
+ * 2 px seam overlap).
+ */
 .cd-player {
   position: relative;
   flex: none;
-  width: 252px;
-  height: 230px;
+  width: 210px;
+  height: 240px;
 }
 
 .cd-shadow {
@@ -414,26 +445,26 @@ onBeforeUnmount(() => {
   z-index: 0;
   left: 10px;
   right: 10px;
-  top: 186px;
+  top: 194px;
   bottom: 0;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 38%, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.26) 46%, rgba(0, 0, 0, 0) 72%);
-  filter: blur(6px);
+  background: radial-gradient(ellipse at 50% 32%, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.26) 46%, rgba(0, 0, 0, 0) 74%);
+  filter: blur(4px);
   pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ */
-/* Top surface                                                         */
+/* Top face                                                            */
 /* ------------------------------------------------------------------ */
 
 .cd-top {
   position: absolute;
   z-index: 1;
   left: 0;
-  top: 0;
-  width: 252px;
-  height: 176px;
-  border-radius: 17px 17px 9px 9px;
+  top: 4px;
+  width: 210px;
+  height: 194px;
+  border-radius: 15px 15px 5px 5px;
   background:
     radial-gradient(120% 100% at 18% -6%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 52%),
     linear-gradient(145deg, #3b3f43 0%, #2e3236 34%, #24272a 66%, #1a1d1f 100%);
@@ -457,17 +488,56 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+/* Generic top-face period prints (no brand marks). */
+.cd-model-print {
+  position: absolute;
+  z-index: 4;
+  left: 9px;
+  top: 9px;
+  font-family: var(--font-mono);
+  font-size: 5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.24em;
+  color: rgba(226, 230, 230, 0.5);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Red dot-matrix indicator in the upper-right corner. */
+.cd-bass {
+  position: absolute;
+  z-index: 4;
+  right: 8px;
+  top: 9px;
+  font-family: var(--font-mono);
+  font-size: 5.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  color: transparent;
+  background-image: radial-gradient(circle, #ff5a48 0 0.8px, transparent 1.2px);
+  background-size: 2px 2px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 2px rgba(255, 80, 60, 0.5));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* ------------------------------------------------------------------ */
-/* Lid + bay (perspective stage)                                       */
+/* Lid bay (perspective stage)                                         */
 /* ------------------------------------------------------------------ */
 
 .cd-lid-bay {
   position: absolute;
   z-index: 3;
-  left: 40px;
-  top: 2px;
-  width: 172px;
-  height: 172px;
+  left: 6px;
+  top: 6px;
+  width: 178px;
+  height: 178px;
   perspective: 720px;
   perspective-origin: 50% 0%;
   pointer-events: none;
@@ -497,7 +567,7 @@ onBeforeUnmount(() => {
 
 .cd-bay-well {
   position: absolute;
-  inset: 8px;
+  inset: 10px;
   border-radius: 50%;
   background:
     repeating-radial-gradient(
@@ -519,9 +589,9 @@ onBeforeUnmount(() => {
   z-index: 1;
   left: 68%;
   top: 70%;
-  width: 19px;
-  height: 19px;
-  margin: -9.5px 0 0 -9.5px;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
   border-radius: 50%;
   background: radial-gradient(circle at 38% 32%, #7894a8 0%, #3b586c 34%, #15232e 68%, #070b0e 100%);
   box-shadow:
@@ -572,9 +642,9 @@ onBeforeUnmount(() => {
   left: 50%;
   top: 50%;
   z-index: 2;
-  width: 140px;
-  height: 140px;
-  margin: -70px 0 0 -70px;
+  width: 144px;
+  height: 144px;
+  margin: -72px 0 0 -72px;
   overflow: hidden;
   border-radius: 50%;
   box-shadow:
@@ -625,8 +695,8 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 62%;
-  height: 62%;
+  width: 66%;
+  height: 66%;
   overflow: hidden;
   border-radius: 50%;
   background: #e6e2d8;
@@ -658,7 +728,7 @@ onBeforeUnmount(() => {
   background:
     linear-gradient(118deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 15%, transparent 30%, transparent 72%, rgba(255, 255, 255, 0.12) 90%, transparent 100%);
   mix-blend-mode: screen;
-  opacity: 0.72;
+  opacity: 0.7;
   pointer-events: none;
 }
 
@@ -703,7 +773,7 @@ onBeforeUnmount(() => {
   z-index: 5;
   left: 0.5%;
   top: 56%;
-  width: 86px;
+  width: 89px;
   height: 15px;
   margin-top: -7.5px;
   opacity: 0;
@@ -754,7 +824,7 @@ onBeforeUnmount(() => {
 /* End of the arm: a round hold-down pad over the hub. */
 .cd-clamp-head {
   position: absolute;
-  left: 70px;
+  left: 73px;
   top: 50%;
   width: 32px;
   height: 32px;
@@ -819,9 +889,9 @@ onBeforeUnmount(() => {
   cursor: pointer;
   pointer-events: auto;
   transform: rotateX(0deg);
-  transform-origin: 50% 4%;
+  transform-origin: 50% 0%;
   transition:
-    transform 540ms cubic-bezier(0.36, 0.06, 0.2, 1),
+    transform 560ms cubic-bezier(0.36, 0.06, 0.2, 1),
     filter 220ms ease;
   will-change: transform;
   touch-action: manipulation;
@@ -836,69 +906,183 @@ onBeforeUnmount(() => {
   filter: brightness(0.97);
 }
 
+/* Closed lid is not an opening control: it is disabled, transparent to hits. */
 .cd-lid:disabled {
   cursor: default;
+  pointer-events: none;
 }
 
+/*
+ * 84 degrees stands the lid up and back at the rear edge: its projected top
+ * stays at the hinge (does not rise above the stage) and ends before the disc
+ * rim, so the bay and disc are exposed. The inner face takes over while open.
+ */
 .cd-lid.is-open {
-  transform: rotateX(-77deg);
+  transform: rotateX(-84deg);
 }
 
+/* Dark opaque lid with a lower-left clear wedge cut out. */
 .cd-lid-face {
   position: absolute;
   inset: 0;
+  z-index: 0;
   border-radius: 50%;
   background:
     radial-gradient(circle at 32% 25%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 44%),
-    linear-gradient(135deg, #4b4f53 0%, #35393d 32%, #272a2d 58%, #3c4044 78%, #202326 100%);
-  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 0 56px, #000 57px);
-  mask: radial-gradient(circle at 50% 50%, transparent 0 56px, #000 57px);
+    linear-gradient(135deg, #484c50 0%, #33373b 34%, #232629 62%, #3a3e42 82%, #1c1f21 100%);
+  -webkit-mask-image:
+    radial-gradient(circle at 50% 50%, #000 0 88px, transparent 89px),
+    conic-gradient(from 149deg at 50% 50%, #000 0deg, #000 0.2deg, transparent 1deg, transparent 122deg, #000 122.8deg, #000 360deg);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle at 50% 50%, #000 0 88px, transparent 89px),
+    conic-gradient(from 149deg at 50% 50%, #000 0deg, #000 0.2deg, transparent 1deg, transparent 122deg, #000 122.8deg, #000 360deg);
+  mask-composite: intersect;
   pointer-events: none;
 }
 
-.cd-lid-window {
+/* Slight smoke tint and reflection over the clear wedge only. */
+.cd-lid-glass {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 122px;
-  height: 122px;
+  inset: 0;
+  z-index: 1;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 32%, rgba(255, 255, 255, 0) 54%),
-    linear-gradient(155deg, rgba(28, 35, 40, 0.12) 0%, rgba(8, 11, 14, 0.25) 58%, rgba(20, 26, 30, 0.3) 100%);
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.5),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.14),
-    0 0 0 1.5px rgba(12, 14, 16, 0.9),
-    0 0 0 2.5px rgba(169, 175, 178, 0.44),
-    0 0 0 4px rgba(8, 10, 11, 0.55);
-  transform: translate(-50%, -50%);
+    linear-gradient(118deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 14%, transparent 30%, transparent 72%, rgba(255, 255, 255, 0.07) 88%, transparent 100%),
+    linear-gradient(150deg, rgba(22, 28, 33, 0.12) 0%, rgba(8, 10, 13, 0.22) 58%, rgba(18, 24, 28, 0.26) 100%);
+  -webkit-mask-image: conic-gradient(from 149deg at 50% 50%, #000 0deg 123.4deg, transparent 124.2deg);
+  mask-image: conic-gradient(from 149deg at 50% 50%, #000 0deg 123.4deg, transparent 124.2deg);
   pointer-events: none;
 }
 
-.cd-lid-glare {
+/* Period lid prints. */
+.cd-lid-print {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 122px;
-  height: 122px;
-  border-radius: 50%;
-  background: linear-gradient(
-    118deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.05) 16%,
-    transparent 32%,
-    transparent 74%,
-    rgba(255, 255, 255, 0.07) 90%,
-    transparent 100%
-  );
-  transform: translate(-50%, -50%);
+  z-index: 2;
   pointer-events: none;
+}
+
+.cd-lid-print--player {
+  left: 9px;
+  top: 60px;
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.cd-print-cd {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 0.8;
+  letter-spacing: 0.01em;
+  color: rgba(238, 240, 240, 0.9);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+
+.cd-print-player {
+  padding-bottom: 1px;
+  font-family: var(--font-sans);
+  font-size: 4.9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.15em;
+  color: rgba(226, 230, 230, 0.78);
+  white-space: nowrap;
+}
+
+.cd-lid-print--logo {
+  left: 102px;
+  top: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: nowrap;
+}
+
+.cd-logo-top {
+  padding-left: 0.2em;
+  font-family: var(--font-sans);
+  font-size: 4.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  color: rgba(226, 230, 230, 0.76);
+}
+
+.cd-logo-main {
+  margin-top: 1px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 0.86;
+  letter-spacing: 0.02em;
+  color: rgba(238, 241, 241, 0.92);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+
+.cd-logo-sub {
+  margin-top: 1px;
+  padding-left: 0.15em;
+  font-family: var(--font-sans);
+  font-size: 4.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.15em;
+  color: rgba(226, 230, 230, 0.76);
+}
+
+/*
+ * Underside of the lid. It fades in only while the lid is open, covering the
+ * printed top face so the raised panel reads as the dark inner shell with its
+ * small white label, like the open reference. Closed appearance is unchanged.
+ */
+.cd-lid-inner {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 28%, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(150deg, #17191b 0%, #0c0d0e 46%, #050606 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(190, 196, 198, 0.18),
+    inset 0 0 0 3px rgba(0, 0, 0, 0.65),
+    inset 0 4px 8px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  pointer-events: none;
+}
+
+.classic-cd.is-open .cd-lid-inner {
+  opacity: 1;
+  transition: opacity 0.2s ease 0.24s;
+}
+
+/*
+ * Local height is intentionally tall: at 84 degrees the whole lid is squashed
+ * to ~15 px, so this rectangle lands as a legible white sticker on the band.
+ * It sits between the two hinge knuckles (local x 48-74 and 104-130).
+ */
+.cd-lid-inner-label {
+  position: absolute;
+  left: 77px;
+  top: 24px;
+  width: 26px;
+  height: 72px;
+  border-radius: 1.5px;
+  background: linear-gradient(180deg, #dcddda 0%, #b8bab6 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.65);
 }
 
 .cd-lid-ring {
   position: absolute;
   inset: 0;
+  z-index: 4;
   border-radius: 50%;
   box-shadow:
     inset 0 0 0 1px rgba(206, 211, 212, 0.68),
@@ -910,46 +1094,11 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.cd-lid-print {
-  position: absolute;
-  left: 50%;
-  bottom: 5px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  transform: translateX(-50%);
-  text-align: center;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.cd-lid-print-name {
-  font-family: var(--font-sans);
-  font-size: 7px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.18em;
-  color: rgba(228, 232, 232, 0.84);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
-}
-
-.cd-lid-print-type {
-  padding-left: 0.2em;
-  font-family: var(--font-mono);
-  font-size: 4.5px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.2em;
-  color: rgba(210, 216, 216, 0.52);
-}
-
 .cd-hinge {
   position: absolute;
-  z-index: 4;
+  z-index: 5;
   top: 1px;
-  width: 24px;
+  width: 26px;
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(180deg, #8b9196 0%, #5c6266 34%, #2e3336 70%, #171a1c 100%);
@@ -987,16 +1136,16 @@ onBeforeUnmount(() => {
 }
 
 /* ------------------------------------------------------------------ */
-/* Triangular OPEN key on the top surface                              */
+/* Triangular OPEN key on the top face, right-front corner             */
 /* ------------------------------------------------------------------ */
 
 .cd-open-key {
   position: absolute;
   z-index: 4;
-  left: 203px;
-  top: 136px;
-  width: 44px;
-  height: 34px;
+  left: 162px;
+  top: 150px;
+  width: 42px;
+  height: 40px;
   margin: 0;
   padding: 0;
   appearance: none;
@@ -1033,10 +1182,6 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 
-.cd-open-key[aria-pressed='true'] .cd-open-face {
-  filter: brightness(1.18);
-}
-
 .cd-open-label {
   position: absolute;
   z-index: 1;
@@ -1055,10 +1200,6 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.cd-open-key[aria-pressed='true'] .cd-open-label {
-  color: #f4d9a6;
-}
-
 /* ------------------------------------------------------------------ */
 /* Front edge: trim, LCD, keys                                         */
 /* ------------------------------------------------------------------ */
@@ -1067,11 +1208,11 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 2;
   left: 0;
-  top: 173px;
-  width: 252px;
-  height: 48px;
+  top: 196px;
+  width: 210px;
+  height: 42px;
   overflow: hidden;
-  border-radius: 6px 6px 15px 15px;
+  border-radius: 4px 4px 14px 14px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%),
     linear-gradient(180deg, #2c3033 0%, #222628 52%, #141719 100%);
@@ -1079,7 +1220,7 @@ onBeforeUnmount(() => {
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     inset 0 2px 4px rgba(0, 0, 0, 0.25),
     0 0 0 1px rgba(4, 5, 6, 0.7),
-    0 8px 12px -2px rgba(0, 0, 0, 0.55);
+    0 4px 8px -2px rgba(0, 0, 0, 0.5);
 }
 
 .cd-front-trim {
@@ -1108,17 +1249,17 @@ onBeforeUnmount(() => {
 .cd-lcd {
   position: absolute;
   z-index: 2;
-  left: 10px;
-  top: 8px;
-  width: 104px;
+  left: 6px;
+  top: 6px;
+  width: 96px;
   height: 30px;
-  padding: 4px 6px;
+  padding: 3px 5px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 1px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 3.5px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 28%),
     linear-gradient(160deg, #cfd5c5 0%, #b7c0ad 42%, #919c89 100%);
@@ -1163,7 +1304,7 @@ onBeforeUnmount(() => {
 }
 
 .cd-lcd-mode {
-  font-size: 6.5px;
+  font-size: 6px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.1em;
@@ -1180,7 +1321,7 @@ onBeforeUnmount(() => {
 }
 
 .cd-lcd-track {
-  font-size: 6.5px;
+  font-size: 6px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.03em;
@@ -1198,7 +1339,7 @@ onBeforeUnmount(() => {
 }
 
 .cd-lcd-elapsed {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 600;
   line-height: 0.82;
   letter-spacing: 0.01em;
@@ -1208,13 +1349,13 @@ onBeforeUnmount(() => {
 }
 
 .cd-lcd-elapsed.is-long {
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1;
 }
 
 .cd-lcd-total {
   flex: none;
-  font-size: 6.5px;
+  font-size: 6px;
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -1234,17 +1375,17 @@ onBeforeUnmount(() => {
   text-shadow: none;
 }
 
-/* Silver transport keys on the front edge */
+/* Silver transport keys, in the reference's two-pair layout. */
 .cd-keys {
   position: absolute;
   z-index: 2;
-  left: 121px;
-  top: 8px;
-  width: 121px;
+  left: 106px;
+  top: 6px;
+  width: 98px;
   height: 30px;
   display: flex;
   align-items: stretch;
-  gap: 5px;
+  gap: 4px;
   pointer-events: none;
 }
 
@@ -1314,8 +1455,8 @@ onBeforeUnmount(() => {
 .cd-key-icon {
   display: block;
   flex: none;
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   fill: currentColor;
 }
 
@@ -1344,6 +1485,11 @@ onBeforeUnmount(() => {
   }
 
   .classic-cd.is-open .cd-clamp {
+    transition: none;
+  }
+
+  .cd-lid-inner,
+  .classic-cd.is-open .cd-lid-inner {
     transition: none;
   }
 

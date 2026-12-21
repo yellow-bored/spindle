@@ -218,6 +218,10 @@ onBeforeUnmount(resetConfirm);
           <span class="section-stamp">WINDOW</span>
         </div>
 
+        <p class="paper-note">
+          按住机身并拖动即可移动窗口；唱片架展开时，也可以拖顶栏左侧的握把。
+        </p>
+
         <div class="toggle-row">
           <div class="toggle-copy">
             <strong>钉在最前面</strong>
@@ -262,9 +266,10 @@ onBeforeUnmount(resetConfirm);
             <span>1979</span>
           </header>
           <p>
-            1979 年，Sony 在日本推出 TPS-L2，Walkman 系列由此开始。它只比一盘磁带稍大，
-            双耳机插孔可以让两个人同时听，橙色 HOTLINE 键则能在不摘耳机的情况下暂停音乐、
-            通过内置麦克风交谈。本项目的磁带机用它作为蓝银配色、双耳机孔与橙色按钮的参考。
+            1979 年，Sony 在日本推出 TPS-L2，Walkman 系列由此开始。机身 88 × 133.5 × 29 mm、约 330 g，
+            只比一盘磁带稍大。磁带竖放在正面；按面板上的箭头掀起整块蓝色前面板，就能装带。
+            右侧银色面布置机械键，REW/FF 可锁存，STOP/EJECT 负责停止与弹出；顶面是双耳机孔、
+            橙色 HOTLINE 键和自动关机开关。本项目的磁带机参考它的肖像比例、窄竖窗、整面翻盖、侧置按键与蓝银配色。
           </p>
         </article>
 
@@ -275,14 +280,16 @@ onBeforeUnmount(resetConfirm);
           </header>
           <p>
             1984 年登场的 D-50 被日本国立科学博物馆列为世界首款便携 CD 播放器。
-            约 590g 的铝与工程塑料机身，用顶部的大圆掀盖容纳光盘，让 CD 第一次离开客厅。
-            本项目的 CD 机参考了它的深色方形机身、大圆盖与前置显示/按键布局。
+            机身 126 × 130 × 39 mm、约 590 g，使用铝与工程塑料；顶面近乎方形，
+            右前角的三角 OPEN 键解锁后铰链大圆盖，掀起后才能放入光盘。前面是单色 LCD
+            与 PLAY/PAUSE、STOP、|&lt;&lt;、&gt;&gt;| 四键。本项目的 CD 机参考它的近方形比例、后铰链大圆盖、
+            夹臂、深色机身与前置显示/按键布局。
           </p>
         </article>
 
         <p class="paper-note">
-          本项目与 Sony 没有关联；设备本体不印厂商 Logo。原型资料与出处见
-          <span class="inline-kbd">docs/MODEL_HISTORY.md</span>。
+          本项目与 Sony 没有关联；设备本体不印厂商 Logo，仅在机身保留 TPS-L2 / D-50 型号小字。
+          原型资料与出处见 <span class="inline-kbd">docs/MODEL_HISTORY.md</span>。
         </p>
       </section>
 

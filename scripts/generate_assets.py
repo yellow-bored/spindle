@@ -231,7 +231,7 @@ def make_demo_cover(name: str, title: str, subtitle: str, palette: tuple[str, st
     sub_font = find_font("consola.ttf", "DejaVuSansMono.ttf", size=22)
     draw.text((52, 520), title, font=title_font, fill="#F5EBDD")
     draw.text((56, 602), subtitle.upper(), font=sub_font, fill="#F5EBDD")
-    draw.text((56, 54), "SPINDLE", font=find_font("consola.ttf", size=18), fill=palette[2])
+    draw.text((56, 54), "HIGH FIDELITY", font=find_font("consola.ttf", size=18), fill=palette[2])
     img.save(DEMO / name)
 
 
@@ -485,9 +485,9 @@ def main() -> None:
     make_cd_iridescence()
     make_hairline_shadow()
 
-    make_demo_cover("cover-tape.png", "Night Drive", "Spindle session 01", ("#D9552E", "#171310", "#F2E4CF"))
-    make_demo_cover("cover-cd.png", "Small Hours", "Spindle session 02", ("#B8C4D4", "#263A52", "#EFE6D7"))
-    make_demo_cover("cover-vinyl.png", "Low Tide", "Spindle session 03", ("#D8C9A8", "#4E4338", "#E45A33"))
+    make_demo_cover("cover-tape.png", "Night Drive", "Night Shift 01", ("#D9552E", "#171310", "#F2E4CF"))
+    make_demo_cover("cover-cd.png", "Small Hours", "The Blue Tapes 02", ("#B8C4D4", "#263A52", "#EFE6D7"))
+    make_demo_cover("cover-vinyl.png", "Low Tide", "Harbour Radio 03", ("#D8C9A8", "#4E4338", "#E45A33"))
 
     make_icon()
     make_sfx()

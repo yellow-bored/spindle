@@ -1,14 +1,14 @@
-# v0.3.0 验收记录
+# v0.4.0 验收记录
 
-日期：2026-12-22（Asia/Shanghai）。机型：Windows x64，2560×1600 物理屏，Windows 显示缩放 150%。
+日期：2026-12-22（Asia/Shanghai）。机型：Windows x64，2560×1600 物理屏，Windows 显示缩放 150%。窗口初始位置恢复为 `1145,140`；用户曲库仍为 2 个 Release，测试没有向曲库导入数据。
 
 ## 交付物
 
-- `releases/Spindle-0.3.0-win-x64/Spindle.exe`
+- `releases/Spindle-0.4.0-win-x64/Spindle.exe`
   - 大小：21,568,512 bytes
-  - SHA-256：`B0009C2D436DEA996D55FDDC7676376B1A70009EC72F9EBF6691C47ED5182CA8`
-- 便携目录含 README、第三方说明、docs（含本验收记录、参考机型档案、截图）与字体许可。
-- 版本号：`0.3.0`（`package.json` / `Cargo.toml` / `tauri.conf.json` 一致）。
+  - SHA-256：`E0DEBED1EAE4D9C23F145C5B51E5E7AEF81DA28A9F308067E80D559850F0E73E`
+- 便携目录含 README、第三方说明、docs（本验收记录、参考机型档案、截图）与字体许可。
+- 版本号：`0.4.0`（`package.json` / `Cargo.toml` / `tauri.conf.json` / 页面 `V0.4.0` 一致）。
 
 ## 自动化检查
 
@@ -16,73 +16,73 @@
 | --- | --- |
 | `pnpm typecheck` | exit 0，无类型错误 |
 | `pnpm test` | 2 passed（`src/core/timeline.test.ts`） |
-| `cargo test` | 8 passed，1 ignored（需真实 B 站接口的 live probe，按惯例不跑）；编译 warning 无阻断 |
+| `cargo test` | 8 passed，1 ignored（需要真实 B 站接口的 live probe）；无阻断 warning |
 | `pnpm tauri build --no-bundle` | 成功，产出 `src-tauri/target/release/spindle.exe` |
 
-## 窗口与“不刷新”
+## 本轮修复与实测
 
-- 发布版真实窗口：外层 1140×990 物理像素（760×660 CSS，DPI 144）；页面 `innerWidth/innerHeight = 760/660`。
-- 区域：`pet` 400×240、`shelf` 660×270、`workspace` 760×660；开发版上 `WindowFromPoint` 验证：`pet` 区域内的点命中 Spindle，区域外（但位于外壳窗口矩形内）的点命中其它窗口，说明透明区不挡鼠标。
-- 真实光标测试（发布版）：
-  - 唱片架从“显示”到“隐藏”再“显示”，外层窗口 rect 始终为 `1145,140 / 1140×990`，**没有改变大小**。
-  - 页面 marker、Deck DOM marker 在架构收起/展开前后保持同一对象；导航类型仍为原页面，没有 reload。
-  - 悬停收起后再次进入机器区域，唱片架重新展开（连续光标轮询修复了 Windows region 边界漏掉 pointerenter 的情况）。
-- 播放中收起/展开唱片架（发布版 CD）：
-  - 音频元素 `paused:false`，`currentTime` 依次为 17.58s → 20.88s → 24.07s（未停止、未重置）。
-  - Deck DOM marker 未变化；外壳窗口尺寸未变化。
+### 1. 拖动机身
 
-## 唱片架与形式
+- 发布版用 DPI-aware 物理鼠标从磁带机前面板按钮位置按下并拖动：窗口 rect 从 `1145,140` 变为 `1296,189`（+151,+49）；`playing`/lid 状态未改变，盖子保持关闭，也没有误弹唱片架（`hoverReentryRequired` 生效）。
+- 拖动阈值 6px；小于阈值仍是点击。拖动后的 click 由 capture guard 吞掉。
+- 唱片架握把也调用同一个 `start_drag` 命令，握把加大到 22×28；唱架顶栏握把的独立物理自动化未做，但命令路径一致。
+- 设置 03 节增加“按住机身并拖动即可移动窗口”的说明。
 
-- 唱片架可见时位于机器右侧（机器 0..400 舞台，唱片架 `left:344px`，整体区域 660×270）。机器主体不移动。
-- 顶栏只有 `TAPE` / `CD` 两种模式循环；设置里形式卡片也仅 `Cassette`、`CD` 两张，数量=2。
-- 黑胶入口已从 `FAMILIES` 与 UI 移除；`classic-turntable` 文件与注册项保留，旧 `activeFamily: vinyl` 启动时会回退到 cassette。
-- 唱片架按钮只在展开时出现；常态无顶栏、无固定工具条。悬停/点击机身、开舱门/碟盖仍能展开唱片架。
+### 2. 磁带机（Classic Cassette / TPS-L2）
 
-## 设置页与参考机型
+- 新版 footprint：170×224，x=146..316，y=8..232；整面蓝色前面板在左长边翻开（`rotateY(-104deg)`）；40×130 窄竖窗；磁带 100×158 竖放；打开时盖体 x≈105..146，不遮侧键；四键 REW / PLAY / FF / STOP·EJECT。
+- 发布版流程（真实 Abbey Road 曲库数据）：
+  - 点击前面板打开 → 从唱片架拖入 → 合盖 → PLAY：`paused:false`，duration 2849.7s，currentTime 0.36s 起，本地代理 `127.0.0.1:57538/audio/...`。
+  - **点一下 FF**（未长按）：状态变为“正在搜索”，FF `aria-pressed=true`，音频暂停；**再点一下 FF**：扫描结束并恢复播放，currentTime 8.06s，播放调用次数 2。
+  - **STOP/EJECT 第 1 次**：播放停止，状态“已暂停”，盖子仍关闭（player 无 `is-open`）。
+  - **STOP/EJECT 第 2 次**：盖子打开，磁带被取下，状态回到空闲（`DROP A CASSETTE`）。
+  - 控制台 errors：`[]`。
+- 点按锁存逻辑在浏览器 harness 与发布版都验证；按住/仅 mousedown 不会启动扫描（agent 的独立 harness 验证；无 pointer-hold 代码）。
+- 带尾自动停由 `tickScan` 到达边界时调用 `finishScan` 实现；长音频到带尾的自动化未等到尾（2849s），代码路径与边界判断已审阅。
 
-- 中文字体/布局下，调校面板（第 04 节“参考机型”）滚动可见：
-  - TPS-L2（1979）与 D-50（1984）两张档案卡；
-  - 文本列出双耳机插孔、HOTLINE、约 590g、铝/工程塑料、大圆掀盖等历史要点，并注明与 Sony 无关联、设备无 Logo。
-- 异常阴影修复验证：
-  - `.sheet-card` 计算样式 `box-shadow: none`；
-  - `.sheet-scrim` 计算背景为纯色 `rgb(21, 18, 15)`，`background-image: none`；
-  - 真实窗口截图（OS CopyFromScreen）确认卡片外缘无暗晕/大投影。
-- 版本戳为 `V0.3.0`。
-- 历史来源与完整说明：`docs/MODEL_HISTORY.md`。
+### 3. CD 机（Classic CD / D-50）
 
-## 经典硬件
+- 新版 footprint：210×234，x=95..305，y=4..238；顶面 210×194 近方形；178px 圆盖后铰链 `rotateX(-84deg)`；顶面透明扇形窗、`D-50`、`CD COMPACT PLAYER`、`COMPACT DISC DIGITAL AUDIO`、红色 BASS、夹臂、前置 LCD 四键。
+- 开盖用途：
+  - 关闭时只有三角 OPEN 能开；盖按钮 disabled、`pointer-events:none`，真实鼠标点击盖无事件；OPEN 触发 `toggle-door`。
+  - 打开后 OPEN disabled；盖按钮启用，按盖触发 `toggle-door` 合上。开盖 84° 投影 x=101..279、y=10..24.9，不遮碟仓。
+  - 打开时灯下内衬/白标淡入，印刷顶面淡出；开盖后的 `INSERT DISC` 提示 y≈146.8..152.3，未被盖带遮挡。
+- 发布版流程（Revolver）：
+  - 从 TAPE 切到 CD → 按 OPEN → 拖入 CD 盒 → 按盖合上 → PLAY：`paused:false`，duration 2086s，currentTime 0.36s→1.38s，本地代理；console errors `[]`。
+- 独立 harness 还验证了播放/暂停/停止/上一首/下一首禁用矩阵、开盖/合盖事件、rAF 清理与盖内衬过渡。
 
-- Classic Cassette：约 230×224，TPS-L2 参考；蓝银分色、顶面双耳机孔与 `PHONES / AUTO SHUT-OFF`、橙色 HOTLINE、侧置 REW/PLAY/FF/STOP/EJECT、左铰链茶色舱门。设备本体无 Sony/Walkman/SPINDLE 字标。
-- Classic CD：约 252×230，D-50 参考；深色方形机身、172px 圆形大掀盖、弹簧夹臂、单色 LCD、OPEN 三角键与四键。设备本体无 Sony/Discman/SPINDLE 字标。
-- 开盖/开门截图与几何检查：
-  - CD 掀盖后 `lid` 投影仍在外壳可见区内，无遮挡/裁切；显示 `INSERT DISC` 与夹臂。
-  - 磁带带舱打开时门体向左展开，仍在 400×240 舞台内。
-- `deckKey` 只依赖 skin id；载入/取出 Release 不再重新挂载 Deck，避免打开已装带机器时跳过铰链动画。
+### 4. 设置页黑边
 
-## 真实音频播放（发布版）
+- 发布版检查：`sheet-card` 为 `760×660`（x=0,y=0）；`sheet-scrim` 计算背景为纸色 `rgb(231, 218, 194)`；`box-shadow:none`。
+- OS 实际截图确认：从窗口左上到右下均为纸页，旧版右侧/上下黑边与右对齐 610px 卡片残留不再存在。
+- 版本戳 `V0.4.0`；形式卡片仍只有 Cassette / CD 两张；参考机型仍两张；03 节显示拖动提示。
+- 其他服务页（导入 / 制作台 / 曲目）同样继承满版纸页；本轮未逐一做布局视觉回归，只检查了设置页。
 
-| 形式 | Release | 结果 |
-| --- | --- | --- |
-| 磁带（Abbey Road） | 开舱 → 拖入 → 合舱 → PLAY | 状态“正在播放”，音频 `paused:false`，duration 2849.7s，currentTime 0.45s → 2.1s；来源为本地回环代理 `127.0.0.1:<port>/audio/...` |
-| CD（Revolver） | 切到 CD → 开盖 → 拖入 → 合盖 → PLAY/PAUSE | 状态 PLAY，音频 `paused:false`，duration 2086s，currentTime 0.47s → 1.98s；来源为本地代理 |
+### 5. 拖拽提示
 
-- 两次播放期间浏览器控制台 error 列表为空。
-- 播放 20 秒以上后再收起/展开唱片架，音频继续推进（见上）。
-- 录音/人耳逐帧听感未在本轮自动化中复核；音频是否出声以 `HTMLAudioElement.paused/currentTime`、页面状态和代理请求为准。
-- 用户原有 2 个 Release 未改动；QA 未向用户曲库导入测试数据。测试过程只读取既有 Release。
+- 浏览器测量：拖拽预览 104px（旧 130px）；磁带落点框 x=136..318 / y=4..238（180×232，旧 400×240）；CD 落点框 x=94..306 / y=4..238；开盖提示按新舱体居中。
+- 截图：`docs/screenshots/drag-hint.jpg`。松手才放入，拖到关闭机器会提示先开盖。
 
-## 参考与素材
+### 6. 参考机型与素材
 
-- 截图全部重新生成：`cassette.jpg`、`cassette-open.jpg`、`shelf.jpg`、`cd.jpg`、`settings-history.jpg`；旧 `vinyl.jpg` 已删除。
-- 参考照片由用户提供，放在工作区外 `D:\Music\reference\sony-classic\`，不随包分发。
-- 设置页历史模型来源见 `docs/MODEL_HISTORY.md`。
+- 设置第 04 节现在是 TPS-L2（88×133.5×29mm/330g/1979）与 D-50（126×130×39mm/590g/1984）的尺寸、开盖、按键与设计来源；完整出处见 `docs/MODEL_HISTORY.md`。
+- 两个硬件保留 `TPS-L2` / `D-50` 型号小字；无 Sony / Walkman / Discman / SPINDLE 字标；演示封面与 fallback 去掉了 “Spindle Session / SPINDLE EDITION”，改为 HIGH FIDELITY / Night Shift / The Blue Tapes / Harbour Radio。
+- 截图全部重新生成：`cassette.jpg`、`cassette-open.jpg`、`shelf.jpg`、`cd.jpg`、`drag-hint.jpg`、`settings.jpg`、`settings-history.jpg`；旧 `vinyl.jpg` 已删除。
 
-## 尚未覆盖 / 已知取舍
+### 7. GitHub
 
-1. 托盘右键菜单、窗口拖动握把的实体自动化未做；拖拽/点击用 Playwright 注入，悬停用 DPI-aware 真实光标。
-2. 鼠标穿透（`Ctrl+Alt+L`）本轮未做发布版回归；代码路径保留，且区域轮询已加“穿透状态不弹出唱片架”的保护。
-3. 跨 DPI 显示器移动、显示器拔插后没有重算窗口区域。
-4. NSIS 安装器未生成，当前交付便携 exe；仅验证 Windows x64。
-5. 黑胶实现保留源码但不进入 UI；如恢复需同步加回形式入口与窗口/唱片架布局检查。
-6. 服务卡片仍为 v0.1 纸质风格，未在本轮改成经典硬件语言。
-7. 换形式会停止并取下当前唱片；这是保留的仪式取舍。
+- 仓库：<https://github.com/yellow-bored/spindle>，当前为 private；默认分支 `main`。
+- 已推送完整历史与标签：`v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0`；`v0.4.0` 带便携 zip Release 资产。
+- 未把 `releases/`、`.qa/` 等构建与测试产物提交（`.gitignore` 忽略）。
+
+## 已知边界 / 本轮未回归
+
+1. 参考机的 TONE、左右声道音量滑杆、HOLD、独立 PAUSE 键未复刻；PLAY 继续作为播放/暂停，REW/FF 为锁存扫描。CD 的“OPEN 先弹起、再手动抬盖 150mm”简化为按 OPEN 掀开；84° 是 240px 舞台内能看到内衬且完全露出碟仓的折中。
+2. 托盘右键菜单、托盘点击、握把的物理自动化未单独做；机身拖动已做物理自动化。
+3. 长音频扫描到带尾的自动化未跑完 2849 秒；`tickScan` 边界自动停只在短演示音轨/代码审阅层面确认。
+4. `Ctrl+Alt+L` 鼠标穿透未做本轮发布版的实体回归；代码路径保留，且区域轮询会跳过穿透状态。
+5. 跨 DPI 显示器移动、显示器拔插后未重算窗口区域。
+6. 服务页的满版视觉只做了设置页；导入/制作台/曲目的窄内容在 760px 宽下未逐项人工确认。
+7. 未生成 NSIS 安装器；仅交付 Windows x64 便携 exe。
+8. 黑胶转盘与唱针代码保留，但 UI 不显示；如恢复需重新评估窗口区域与拖拽提示。
+9. 物理拖动测试后窗口已被恢复到 `1145,140`；本记录中的 1296,189 只是测试中的瞬时位置。
