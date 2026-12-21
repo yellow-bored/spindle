@@ -1,7 +1,7 @@
 {
   "name": "spindle",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Spindle — a tiny classic Walkman and D-50 style desktop player for Bilibili releases.",
   "scripts": {

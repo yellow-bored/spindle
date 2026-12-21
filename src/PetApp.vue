@@ -60,7 +60,7 @@ const settings = reactive<Settings>({
 const releases = ref<Release[]>([]);
 const booting = ref(true);
 const bootError = ref('');
-const version = ref('0.4.0');
+const version = ref('0.4.1');
 const activePanel = ref<PanelKind>(null);
 const releasePanelId = ref<string | null>(null);
 

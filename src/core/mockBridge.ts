@@ -173,7 +173,7 @@ export const mockBridge: AppBridge = {
       library: { releases: clone(store.releases) },
       settings: clone(store.settings),
       proxyBaseUrl: window.location.origin,
-      version: '0.4.0',
+      version: '0.4.1',
       clickThrough,
     };
   },

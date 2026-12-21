@@ -2,11 +2,13 @@
 
 > 一台住在桌面上的微型唱片机。把 B 站视频整理成 Release，再用经典磁带机或 CD 机，按真实的操作顺序听它。
 
-**Codename: Spindle · 0.4.0**
+**Codename: Spindle · 0.4.1**
 
 ![Classic Cassette](docs/screenshots/cassette.jpg)
 
 ## 这一版
+
+> **0.4.1 修复：左上角的“残留”其实是 WebView2 幽灵标题栏。** 透明窗口在聚焦/拖动时会浮出一条带页面标题 `Spindle` 与 favicon 的白色标题条（不是我们的页面元素）。已在窗口创建时启用 Tauri 的 `noRedirectionBitmap`（`WS_EX_NOREDIRECTIONBITMAP`），该层不再绘制；**桌宠可见尺寸仍是 400×240，外层仍是 760×660，没有加高/加宽 UI**。详见 [验收记录](docs/ACCEPTANCE.md)。
 
 - **终于能拖了**：按住机身（包括按键、前面板；移动超过阈值才算拖动）或唱片架顶栏的握把，都能移动窗口；普通点击仍然操作硬件 / 打开唱片架。设置页“03 / 桌面”也写了这一点。
 - **磁带机按 TPS-L2 重做**：
@@ -87,10 +89,11 @@
 - 不支持搜索、登录、离线缓存、歌词、跨设备同步。长视频内部按章节切歌未做；多 P 视频和多个 BV 组成的 Release 已支持。
 - 仅验证 Windows 10/11 x64；尚未做 macOS/Linux 构建。当前提供便携版，未生成 NSIS 安装器。
 - 拖拽/悬停用真实系统光标与指针事件；托盘右键菜单、窗口握把的实体自动化仍未覆盖。跨 DPI 显示器移动后没有重算窗口区域。
+- 幽灵标题栏是 WebView2 透明窗口的上游问题（[Tauri #14764](https://github.com/tauri-apps/tauri/issues/14764)、[WebView2Feedback #5500](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5500)）；0.4.1 的 `noRedirectionBitmap` 已在本机 WebView2 `159.0.4402.72` 实测消除。若将来 WebView2 回归，需要重新检查此配置，不能靠 CSS 遮挡。
 
 ## 运行与构建
 
-本机便携包：`releases/Spindle-0.4.0-win-x64/Spindle.exe`。
+本机便携包：`releases/Spindle-0.4.1-win-x64/Spindle.exe`。
 
 ```bash
 pnpm install
@@ -105,10 +108,11 @@ pnpm tauri build --no-bundle
 
 ## 版本管理
 
-GitHub：<https://github.com/yellow-bored/spindle>（当前为 private 仓库；含完整提交历史与 `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0` 标签）。  
-主分支：`main`。`v0.4.0` Release 附带便携 zip；如果希望公开，可在仓库 Settings 中改为 public。
+GitHub：<https://github.com/yellow-bored/spindle>（当前为 private 仓库；含完整提交历史与 `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0`、`v0.4.1` 标签）。  
+主分支：`main`。`v0.4.1` 与 `v0.4.0` Release 均附带便携 zip；如果希望公开，可在仓库 Settings 中改为 public。
 
-- [v0.4.0 Release](https://github.com/yellow-bored/spindle/releases/tag/v0.4.0)
+- [v0.4.1 Release（幽灵标题栏修复）](https://github.com/yellow-bored/spindle/releases/tag/v0.4.1)
+- [v0.4.0 Release（TPS-L2 / D-50 改版）](https://github.com/yellow-bored/spindle/releases/tag/v0.4.0)
 - [仓库代码](https://github.com/yellow-bored/spindle)
 
 ## 数据位置
