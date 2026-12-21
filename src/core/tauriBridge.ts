@@ -90,7 +90,7 @@ export const tauriBridge: AppBridge = {
     await invoke<void>('set_pet_window_mode', { request: { mode } });
   },
 
-  isCursorInsideWindow() {
-    return invoke<boolean>('is_cursor_inside_window');
+  isCursorInsideWindow(mode: PetWindowMode) {
+    return invoke<boolean>('is_cursor_inside_window', { request: { mode } });
   },
 };

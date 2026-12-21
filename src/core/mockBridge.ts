@@ -18,6 +18,24 @@ import { DEFAULT_SETTINGS } from './types';
  */
 
 const STORAGE_KEY = 'spindle.mock.v1';
+const mockRegions: Record<PetWindowMode, { width: number; height: number }> = {
+  pet: { width: 400, height: 240 },
+  shelf: { width: 660, height: 270 },
+  workspace: { width: 760, height: 660 },
+};
+const mockCursor = { x: 0, y: 0, inside: false };
+if (typeof window !== 'undefined') {
+  const track = (event: PointerEvent): void => {
+    mockCursor.x = event.clientX;
+    mockCursor.y = event.clientY;
+    mockCursor.inside = true;
+  };
+  window.addEventListener('pointermove', track, { passive: true });
+  window.addEventListener('pointerdown', track, { passive: true });
+  window.addEventListener('pointerleave', () => {
+    mockCursor.inside = false;
+  });
+}
 const demoTracks: Record<string, string> = {
   tr_mock_a1: '/demo/mock-side-a-1.wav',
   tr_mock_a2: '/demo/mock-side-a-2.wav',
@@ -155,7 +173,7 @@ export const mockBridge: AppBridge = {
       library: { releases: clone(store.releases) },
       settings: clone(store.settings),
       proxyBaseUrl: window.location.origin,
-      version: '0.1.0-preview',
+      version: '0.3.0',
       clickThrough,
     };
   },
@@ -295,8 +313,14 @@ export const mockBridge: AppBridge = {
     document.documentElement.dataset.spindleWindowMode = mode;
   },
 
-  async isCursorInsideWindow(): Promise<boolean> {
-    // The browser preview is itself the window; pointerleave handles hiding.
-    return true;
+  async isCursorInsideWindow(mode: PetWindowMode): Promise<boolean> {
+    const region = mockRegions[mode];
+    return (
+      mockCursor.inside &&
+      mockCursor.x >= 0 &&
+      mockCursor.x <= region.width &&
+      mockCursor.y >= 0 &&
+      mockCursor.y <= region.height
+    );
   },
 };

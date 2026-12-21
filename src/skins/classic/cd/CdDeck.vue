@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Classic CD — a compact early-1990s portable CD player.
+ * Classic CD — a compact dark top-loading portable CD player, D-50-inspired (1984).
  *
  * The deck is a pure skin: it reads `model` and emits intents only. The lid is
  * driven by the application through `doorOpen`; opening/closing the lid never
@@ -102,26 +102,12 @@ const trackText = computed(() => {
   if (!hasRelease.value || props.model.trackCount <= 0) return '--/--';
   return `${padNumber(props.model.trackIndex + 1, 2)}/${padNumber(props.model.trackCount, 2)}`;
 });
-const progressWidth = computed(() => {
-  const duration = props.model.trackDurationMs;
-  if (!hasRelease.value || !Number.isFinite(duration) || duration <= 0) return '0%';
-  const position = Number.isFinite(props.model.trackPositionMs) ? props.model.trackPositionMs : 0;
-  const percent = Math.min(100, Math.max(0, (position / duration) * 100));
-  return `${percent.toFixed(1)}%`;
-});
 const lcdLabel = computed(() => {
   if (!release.value) {
     return lidOpen.value ? '舱盖打开，托盘空着，请放入光盘。' : '未放入光盘，舱盖关闭。';
   }
   const mode = MODE_SPEECH[modeText.value] ?? modeText.value;
   return `${release.value.title}，${release.value.artist}；${mode}，曲目 ${trackText.value}，${elapsedText.value} / ${totalText.value}。`;
-});
-const ledClass = computed(() => {
-  if (isError.value) return 'is-error';
-  if (isPlaying.value) return 'is-active';
-  if (isLoading.value || isScanning.value) return 'is-busy';
-  if (lidOpen.value) return 'is-open';
-  return 'is-off';
 });
 const discStyle = computed(() => ({
   transform: `rotate(${discAngle.value.toFixed(2)}deg)`,
@@ -218,18 +204,16 @@ onBeforeUnmount(() => {
     :class="{
       'is-open': lidOpen,
       'is-empty': !hasRelease,
-      'is-playing': isPlaying,
       'is-static': !interactive,
     }"
   >
     <div class="cd-player" role="group" aria-label="便携式 CD 播放器">
       <div class="cd-shadow" aria-hidden="true"></div>
 
-      <div class="cd-body">
-        <span class="cd-fx cd-fx--brushed" aria-hidden="true"></span>
-        <span class="cd-fx cd-fx--grain" aria-hidden="true"></span>
+      <!-- Top surface: one huge round lid over the disc bay. -->
+      <div class="cd-top">
+        <span class="cd-top-grain" aria-hidden="true"></span>
 
-        <!-- Round lid over the disc bay. -->
         <div class="cd-lid-bay">
           <div class="cd-bay" aria-hidden="true">
             <span class="cd-bay-rim"></span>
@@ -250,8 +234,16 @@ onBeforeUnmount(() => {
               <span class="cd-bay-hint-text">INSERT DISC</span>
             </div>
 
-            <span class="cd-spindle"></span>
             <span class="cd-bay-glare"></span>
+            <span class="cd-spindle"></span>
+
+            <!-- Spring clamp: swings down over the spindle as the lid rises. -->
+            <div class="cd-clamp">
+              <span class="cd-clamp-arm">
+                <span class="cd-clamp-text">CAUTION</span>
+              </span>
+              <span class="cd-clamp-head"></span>
+            </div>
           </div>
 
           <span class="cd-bay-shade" aria-hidden="true"></span>
@@ -267,77 +259,64 @@ onBeforeUnmount(() => {
             <span class="cd-lid-face" aria-hidden="true"></span>
             <span class="cd-lid-window" aria-hidden="true"></span>
             <span class="cd-lid-glare" aria-hidden="true"></span>
-            <span class="cd-lid-rim" aria-hidden="true"></span>
-            <span class="cd-lid-grip" aria-hidden="true"></span>
+            <span class="cd-lid-ring" aria-hidden="true"></span>
+            <span class="cd-lid-print" aria-hidden="true">
+              <span class="cd-lid-print-name">COMPACT DISC</span>
+              <span class="cd-lid-print-type">DIGITAL AUDIO</span>
+            </span>
           </button>
 
           <span class="cd-hinge cd-hinge--left" aria-hidden="true"></span>
           <span class="cd-hinge cd-hinge--right" aria-hidden="true"></span>
         </div>
 
-        <!-- Display and keys. -->
-        <div class="cd-controls">
-          <div class="cd-brand-row" aria-hidden="true">
-            <span class="cd-brand">
-              <span class="cd-brand-mark"></span>
-              <span class="cd-brand-name">SPINDLE</span>
-            </span>
-            <span class="cd-led" :class="ledClass"></span>
+        <button
+          type="button"
+          class="cd-open-key"
+          :disabled="!canDoor"
+          :aria-pressed="lidOpen"
+          aria-label="打开或合上舱盖"
+          title="OPEN"
+          @click="onToggleDoor"
+        >
+          <span class="cd-open-face" aria-hidden="true"></span>
+          <span class="cd-open-label" aria-hidden="true">OPEN</span>
+        </button>
+      </div>
+
+      <!-- Front edge: period LCD and the transport keys. -->
+      <div class="cd-front">
+        <span class="cd-front-trim" aria-hidden="true"></span>
+
+        <div
+          class="cd-lcd"
+          :class="{ 'is-empty': !hasRelease, 'is-error': isError }"
+          role="img"
+          :aria-label="lcdLabel"
+        >
+          <div class="cd-lcd-top">
+            <span class="cd-lcd-mode" :class="{ 'is-blinking': modeBlink }">{{ modeText }}</span>
+            <span class="cd-lcd-track">{{ trackText }}</span>
           </div>
-
-          <div class="cd-lcd" :class="{ 'is-empty': !hasRelease, 'is-error': isError }" role="img" :aria-label="lcdLabel">
-            <div class="cd-lcd-top">
-              <span class="cd-lcd-mode" :class="{ 'is-blinking': modeBlink }">{{ modeText }}</span>
-              <span class="cd-lcd-track">{{ trackText }}</span>
-            </div>
-            <div class="cd-lcd-time">
-              <span class="cd-lcd-elapsed" :class="{ 'is-long': elapsedText.length > 5 }">
-                {{ elapsedText }}
-              </span>
-              <span class="cd-lcd-total">
-                <span v-if="hasRelease" class="cd-lcd-sep" aria-hidden="true">/</span>{{ totalText }}
-              </span>
-            </div>
-            <span class="cd-lcd-meter" aria-hidden="true">
-              <i :style="{ width: progressWidth }"></i>
+          <div class="cd-lcd-time">
+            <span class="cd-lcd-elapsed" :class="{ 'is-long': elapsedText.length > 5 }">
+              {{ elapsedText }}
+            </span>
+            <span class="cd-lcd-total">
+              <span v-if="hasRelease" class="cd-lcd-sep" aria-hidden="true">/</span>{{ totalText }}
             </span>
           </div>
+        </div>
 
-          <div class="cd-keys" role="group" aria-label="播放控制">
-            <button
-              type="button"
-              class="cd-key cd-key--open"
-              :disabled="!canDoor"
-              :aria-pressed="lidOpen"
-              aria-label="打开或合上舱盖"
-              @click="onToggleDoor"
-            >
-              <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M2.6 12.4h10.8v1.4H2.6z" />
-                <path d="M4.1 11.4 8 3.1l3.9 8.3H4.1z" />
-              </svg>
-              <span class="cd-key-label">OPEN</span>
-            </button>
-
-            <button
-              type="button"
-              class="cd-key"
-              :disabled="!canSkip"
-              aria-label="上一曲"
-              @click="onPrevious"
-            >
-              <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M2.9 3.1h1.7v9.8H2.9zM12.9 3.1 5.8 8l7.1 5z" />
-              </svg>
-              <span class="cd-key-label">PREV</span>
-            </button>
-
+        <div class="cd-keys" role="group" aria-label="播放控制">
+          <div class="cd-key-pair">
             <button
               type="button"
               class="cd-key cd-key--play"
               :disabled="!canToggle"
               :aria-pressed="isPlaying"
               aria-label="播放或暂停"
+              title="播放 / 暂停"
               @click="onToggle"
             >
               <svg
@@ -356,22 +335,8 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
                 focusable="false"
               >
-                <path d="M4.5 2.7v10.6L13.7 8z" />
+                <path d="M4.4 2.6v10.8L13.8 8z" />
               </svg>
-              <span class="cd-key-label">{{ isPlaying ? 'PAUSE' : 'PLAY' }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="cd-key"
-              :disabled="!canSkip"
-              aria-label="下一曲"
-              @click="onNext"
-            >
-              <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M11.4 3.1h1.7v9.8h-1.7zM3.1 3.1 10.2 8l-7.1 5z" />
-              </svg>
-              <span class="cd-key-label">NEXT</span>
             </button>
 
             <button
@@ -379,17 +344,43 @@ onBeforeUnmount(() => {
               class="cd-key"
               :disabled="!canStop"
               aria-label="停止（暂停）"
+              title="停止"
               @click="onStop"
             >
               <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M3.7 3.7h8.6v8.6H3.7z" />
+                <path d="M3.6 3.6h8.8v8.8H3.6z" />
               </svg>
-              <span class="cd-key-label">STOP</span>
+            </button>
+          </div>
+
+          <div class="cd-key-pair">
+            <button
+              type="button"
+              class="cd-key"
+              :disabled="!canSkip"
+              aria-label="上一曲"
+              title="上一曲"
+              @click="onPrevious"
+            >
+              <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M2.9 3h1.7v10H2.9zM13 3 5.8 8l7.2 5z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="cd-key"
+              :disabled="!canSkip"
+              aria-label="下一曲"
+              title="下一曲"
+              @click="onNext"
+            >
+              <svg class="cd-key-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M11.4 3h1.7v10h-1.7zM3 3l7.2 5L3 13z" />
+              </svg>
             </button>
           </div>
         </div>
-
-        <span class="cd-bevel" aria-hidden="true"></span>
       </div>
     </div>
   </div>
@@ -407,86 +398,62 @@ onBeforeUnmount(() => {
   place-items: center;
   overflow: visible;
   background: transparent;
-  color: #263038;
+  color: #c9cecd;
   font-family: var(--font-sans);
 }
 
 .cd-player {
   position: relative;
   flex: none;
-  width: 356px;
-  height: 228px;
+  width: 252px;
+  height: 230px;
 }
 
 .cd-shadow {
   position: absolute;
   z-index: 0;
-  left: 16px;
-  right: 4px;
-  top: 120px;
-  bottom: 2px;
+  left: 10px;
+  right: 10px;
+  top: 186px;
+  bottom: 0;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0.2) 46%, rgba(0, 0, 0, 0) 72%);
+  background: radial-gradient(ellipse at 50% 38%, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.26) 46%, rgba(0, 0, 0, 0) 72%);
   filter: blur(6px);
   pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ */
-/* Body                                                                */
+/* Top surface                                                         */
 /* ------------------------------------------------------------------ */
 
-.cd-body {
+.cd-top {
   position: absolute;
   z-index: 1;
   left: 0;
-  top: 4px;
-  width: 356px;
-  height: 212px;
-  border-radius: 42px;
+  top: 0;
+  width: 252px;
+  height: 176px;
+  border-radius: 17px 17px 9px 9px;
   background:
-    radial-gradient(120% 95% at 16% -4%, #ffffff 0%, rgba(255, 255, 255, 0) 46%),
-    linear-gradient(140deg, #f7f7f4 0%, #e4e6e6 22%, #c3c7c9 48%, #d2d5d6 64%, #9aa0a4 100%);
+    radial-gradient(120% 100% at 18% -6%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 52%),
+    linear-gradient(145deg, #3b3f43 0%, #2e3236 34%, #24272a 66%, #1a1d1f 100%);
   box-shadow:
-    inset 0 1.6px 0 rgba(255, 255, 255, 0.95),
-    inset 2px 0 3px rgba(255, 255, 255, 0.45),
-    inset -4px 0 5px rgba(36, 41, 45, 0.2),
-    inset 0 -6px 8px rgba(30, 35, 39, 0.26),
-    0 0 0 1px rgba(255, 255, 255, 0.35),
-    0 5px 0 -1px #343a3f,
-    0 7px 0 -2px #1a1e21,
-    0 13px 12px -6px rgba(0, 0, 0, 0.5),
-    0 3px 5px rgba(0, 0, 0, 0.22);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 1px 0 1px rgba(255, 255, 255, 0.08),
+    inset -1px 0 2px rgba(0, 0, 0, 0.5),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(5, 6, 7, 0.7),
+    0 10px 16px -6px rgba(0, 0, 0, 0.55);
 }
 
-.cd-fx {
+.cd-top-grain {
   position: absolute;
   inset: 0;
   z-index: 0;
   border-radius: inherit;
-  pointer-events: none;
-}
-
-.cd-fx--brushed {
-  background: url('/textures/brushed.png') center / 100% 100% no-repeat;
-  mix-blend-mode: multiply;
-  opacity: 0.16;
-}
-
-.cd-fx--grain {
-  background: url('/textures/grain.png') center / 150px 150px repeat;
+  background: url('/textures/grain.png') center / 130px 130px repeat;
   mix-blend-mode: soft-light;
-  opacity: 0.38;
-}
-
-.cd-bevel {
-  position: absolute;
-  z-index: 5;
-  inset: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  border-right-color: rgba(40, 45, 49, 0.16);
-  border-bottom-color: rgba(40, 45, 49, 0.28);
-  border-radius: 37px;
-  box-shadow: inset 0 0 0 1px rgba(40, 45, 49, 0.05);
+  opacity: 0.4;
   pointer-events: none;
 }
 
@@ -496,12 +463,12 @@ onBeforeUnmount(() => {
 
 .cd-lid-bay {
   position: absolute;
-  z-index: 2;
-  left: 10px;
-  top: 8px;
-  width: 192px;
-  height: 192px;
-  perspective: 780px;
+  z-index: 3;
+  left: 40px;
+  top: 2px;
+  width: 172px;
+  height: 172px;
+  perspective: 720px;
   perspective-origin: 50% 0%;
   pointer-events: none;
 }
@@ -519,47 +486,48 @@ onBeforeUnmount(() => {
   inset: 0;
   border-radius: 50%;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 28%, rgba(0, 0, 0, 0.16) 68%, rgba(255, 255, 255, 0.3) 100%),
-    repeating-conic-gradient(from 6deg, #d9dcdd 0deg 6deg, #b1b6ba 6deg 12deg, #e3e5e6 12deg 18deg, #a9aeb2 18deg 24deg);
+    linear-gradient(145deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 28%, rgba(0, 0, 0, 0.32) 68%, rgba(255, 255, 255, 0.1) 100%),
+    linear-gradient(160deg, #3d4245 0%, #2c3033 45%, #1f2225 100%);
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.6),
-    inset 0 -3px 5px rgba(0, 0, 0, 0.38),
-    0 2px 5px rgba(0, 0, 0, 0.35);
+    inset 0 2px 2px rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.65),
+    0 2px 4px rgba(0, 0, 0, 0.55);
 }
 
 .cd-bay-well {
   position: absolute;
-  inset: 9px;
+  inset: 8px;
   border-radius: 50%;
   background:
     repeating-radial-gradient(
       circle at 50% 50%,
       rgba(255, 255, 255, 0.035) 0 1px,
-      rgba(0, 0, 0, 0.12) 1px 2px,
-      transparent 2px 7px
+      rgba(0, 0, 0, 0.14) 1px 2px,
+      transparent 2px 6px
     ),
-    radial-gradient(circle at 50% 44%, #3f474c 0%, #272d31 38%, #151a1d 68%, #101417 100%);
+    radial-gradient(circle at 50% 44%, #2e3336 0%, #1e2225 38%, #111416 68%, #0b0d0f 100%);
   box-shadow:
-    inset 0 9px 16px rgba(0, 0, 0, 0.9),
-    inset 0 -3px 5px rgba(255, 255, 255, 0.07),
-    0 0 0 2px rgba(0, 0, 0, 0.5),
-    0 0 0 3px rgba(255, 255, 255, 0.18);
+    inset 0 9px 15px rgba(0, 0, 0, 0.92),
+    inset 0 -3px 5px rgba(255, 255, 255, 0.06),
+    0 0 0 1.5px rgba(0, 0, 0, 0.7),
+    0 0 0 2.5px rgba(255, 255, 255, 0.12);
 }
 
 .cd-bay-lens {
   position: absolute;
   z-index: 1;
-  left: 67%;
+  left: 68%;
   top: 70%;
-  width: 21px;
-  height: 21px;
-  margin: -10.5px 0 0 -10.5px;
+  width: 19px;
+  height: 19px;
+  margin: -9.5px 0 0 -9.5px;
   border-radius: 50%;
-  background: radial-gradient(circle at 38% 32%, #a9c8df 0%, #45677f 32%, #14222d 64%, #060a0e 100%);
+  background: radial-gradient(circle at 38% 32%, #7894a8 0%, #3b586c 34%, #15232e 68%, #070b0e 100%);
   box-shadow:
     0 0 0 2px rgba(5, 8, 10, 0.72),
-    0 0 9px rgba(95, 160, 210, 0.28),
-    inset 0 0 5px rgba(170, 215, 255, 0.28);
+    0 0 6px rgba(95, 160, 210, 0.14),
+    inset 0 0 4px rgba(170, 215, 255, 0.18);
 }
 
 /* Empty tray prompt. */
@@ -576,12 +544,12 @@ onBeforeUnmount(() => {
 }
 
 .cd-bay-ghost {
-  width: 108px;
-  height: 108px;
-  border: 1px dashed rgba(238, 243, 245, 0.36);
+  width: 96px;
+  height: 96px;
+  border: 1px dashed rgba(238, 243, 245, 0.32);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0 32%, transparent 33%);
-  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.4);
 }
 
 .cd-bay-hint-text {
@@ -591,7 +559,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.24em;
-  color: rgba(236, 241, 243, 0.62);
+  color: rgba(236, 241, 243, 0.6);
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
 }
 
@@ -603,14 +571,14 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  z-index: 3;
-  width: 156px;
-  height: 156px;
-  margin: -78px 0 0 -78px;
+  z-index: 2;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
   overflow: hidden;
   border-radius: 50%;
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.5),
+    0 3px 8px rgba(0, 0, 0, 0.55),
     0 0 0 0.5px rgba(255, 255, 255, 0.42);
   transform-origin: 50% 50%;
   will-change: transform;
@@ -625,7 +593,7 @@ onBeforeUnmount(() => {
       circle at 50% 50%,
       rgba(255, 255, 255, 0.08) 0 1px,
       rgba(0, 0, 0, 0.05) 1px 2px,
-      transparent 2px 3.2px
+      transparent 2px 3px
     ),
     conic-gradient(
       from 24deg at 50% 50%,
@@ -649,22 +617,22 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: url('/textures/cd-iridescence.png') center / 100% 100% no-repeat;
   mix-blend-mode: screen;
-  opacity: 0.6;
-  filter: saturate(1.08);
+  opacity: 0.55;
+  filter: saturate(1.06);
 }
 
 .cd-disc-label {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 63%;
-  height: 63%;
+  width: 62%;
+  height: 62%;
   overflow: hidden;
   border-radius: 50%;
   background: #e6e2d8;
   box-shadow:
     0 0 0 2px rgba(250, 249, 245, 0.92),
-    0 0 0 3.5px rgba(36, 42, 46, 0.32),
+    0 0 0 3.5px rgba(36, 42, 46, 0.34),
     0 2px 7px rgba(0, 0, 0, 0.28);
   transform: translate(-50%, -50%);
 }
@@ -688,7 +656,18 @@ onBeforeUnmount(() => {
   inset: 0;
   border-radius: 50%;
   background:
-    linear-gradient(118deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.08) 15%, transparent 30%, transparent 72%, rgba(255, 255, 255, 0.12) 90%, transparent 100%);
+    linear-gradient(118deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 15%, transparent 30%, transparent 72%, rgba(255, 255, 255, 0.12) 90%, transparent 100%);
+  mix-blend-mode: screen;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.cd-bay-glare {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 50%;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 18%, transparent 34%, transparent 100%);
   mix-blend-mode: screen;
   opacity: 0.75;
   pointer-events: none;
@@ -700,9 +679,9 @@ onBeforeUnmount(() => {
   left: 50%;
   top: 50%;
   z-index: 4;
-  width: 34px;
-  height: 34px;
-  margin: -17px 0 0 -17px;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
   border-radius: 50%;
   background: radial-gradient(
     circle at 50% 50%,
@@ -718,15 +697,90 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.cd-bay-glare {
+/* Spring clamp over the disc; swings into place when the lid rises. */
+.cd-clamp {
   position: absolute;
-  inset: 0;
   z-index: 5;
-  border-radius: 50%;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 18%, transparent 34%, transparent 100%);
-  mix-blend-mode: screen;
-  opacity: 0.8;
+  left: 0.5%;
+  top: 56%;
+  width: 86px;
+  height: 15px;
+  margin-top: -7.5px;
+  opacity: 0;
+  transform: rotate(-32deg);
+  transform-origin: 0 50%;
+  transition:
+    transform 0.34s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.16s ease;
   pointer-events: none;
+}
+
+.classic-cd.is-open .cd-clamp {
+  opacity: 1;
+  transform: rotate(-6.9deg);
+  transition:
+    transform 0.5s cubic-bezier(0.25, 1.08, 0.3, 1) 0.14s,
+    opacity 0.26s ease 0.1s;
+}
+
+.cd-clamp-arm {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  overflow: hidden;
+  border-radius: 3px 7px 7px 3px;
+  background: linear-gradient(180deg, #4c5155 0%, #2c3033 42%, #181b1d 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.5),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+}
+
+.cd-clamp-text {
+  font-family: var(--font-mono);
+  font-size: 3.4px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  color: rgba(206, 212, 212, 0.5);
+  white-space: nowrap;
+}
+
+/* End of the arm: a round hold-down pad over the hub. */
+.cd-clamp-head {
+  position: absolute;
+  left: 70px;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 30%, #5b6165 0%, #303538 34%, #171a1c 70%, #0c0e0f 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.26),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.65),
+    0 0 0 1.5px rgba(8, 10, 11, 0.75),
+    0 0 0 2.5px rgba(158, 165, 168, 0.36),
+    0 3px 5px rgba(0, 0, 0, 0.6);
+}
+
+.cd-clamp-head::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 34%, #d6d9d9 0%, #8e9497 45%, #3a3f42 100%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
 }
 
 .cd-bay-shade {
@@ -734,9 +788,9 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 2;
   border-radius: 50%;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.2) 20%, rgba(0, 0, 0, 0) 46%);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0.22) 20%, rgba(0, 0, 0, 0) 46%);
   opacity: 0;
-  transition: opacity 0.42s ease;
+  transition: opacity 0.4s ease;
   pointer-events: none;
 }
 
@@ -763,9 +817,9 @@ onBeforeUnmount(() => {
   background: transparent;
   color: inherit;
   cursor: pointer;
+  pointer-events: auto;
   transform: rotateX(0deg);
   transform-origin: 50% 4%;
-  pointer-events: auto;
   transition:
     transform 540ms cubic-bezier(0.36, 0.06, 0.2, 1),
     filter 220ms ease;
@@ -775,11 +829,11 @@ onBeforeUnmount(() => {
 }
 
 .cd-lid:hover:not(:disabled) {
-  filter: brightness(1.05);
+  filter: brightness(1.08);
 }
 
 .cd-lid:active:not(:disabled) {
-  filter: brightness(0.98);
+  filter: brightness(0.97);
 }
 
 .cd-lid:disabled {
@@ -795,11 +849,10 @@ onBeforeUnmount(() => {
   inset: 0;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 42%),
-    repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.06) 0deg 2.5deg, rgba(0, 0, 0, 0.022) 2.5deg 5deg),
-    linear-gradient(135deg, #e9ebeb 0%, #c3c7c9 30%, #a4a9ad 55%, #cdd0d2 76%, #979da1 100%);
-  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 0 70px, #000 71px);
-  mask: radial-gradient(circle at 50% 50%, transparent 0 70px, #000 71px);
+    radial-gradient(circle at 32% 25%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 44%),
+    linear-gradient(135deg, #4b4f53 0%, #35393d 32%, #272a2d 58%, #3c4044 78%, #202326 100%);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 0 56px, #000 57px);
+  mask: radial-gradient(circle at 50% 50%, transparent 0 56px, #000 57px);
   pointer-events: none;
 }
 
@@ -807,18 +860,18 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 142px;
-  height: 142px;
+  width: 122px;
+  height: 122px;
   border-radius: 50%;
   background:
     radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 32%, rgba(255, 255, 255, 0) 54%),
-    linear-gradient(155deg, rgba(30, 40, 46, 0.36) 0%, rgba(8, 12, 15, 0.5) 58%, rgba(20, 28, 34, 0.56) 100%);
+    linear-gradient(155deg, rgba(28, 35, 40, 0.12) 0%, rgba(8, 11, 14, 0.25) 58%, rgba(20, 26, 30, 0.3) 100%);
   box-shadow:
     inset 0 2px 5px rgba(0, 0, 0, 0.5),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.16),
-    0 0 0 2px rgba(238, 241, 242, 0.55),
-    0 0 0 4px rgba(52, 58, 62, 0.58),
-    0 0 0 5px rgba(255, 255, 255, 0.22);
+    inset 0 -2px 3px rgba(255, 255, 255, 0.14),
+    0 0 0 1.5px rgba(12, 14, 16, 0.9),
+    0 0 0 2.5px rgba(169, 175, 178, 0.44),
+    0 0 0 4px rgba(8, 10, 11, 0.55);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -827,64 +880,82 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 142px;
-  height: 142px;
+  width: 122px;
+  height: 122px;
   border-radius: 50%;
   background: linear-gradient(
     118deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.06) 16%,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.05) 16%,
     transparent 32%,
     transparent 74%,
-    rgba(255, 255, 255, 0.08) 90%,
+    rgba(255, 255, 255, 0.07) 90%,
     transparent 100%
   );
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
-.cd-lid-rim {
+.cd-lid-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
   box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, 0.85),
-    inset 2px 0 2px rgba(255, 255, 255, 0.4),
-    inset -2px 0 3px rgba(32, 36, 40, 0.36),
-    inset 0 -3px 4px rgba(32, 36, 40, 0.42),
-    0 2px 4px rgba(0, 0, 0, 0.28);
+    inset 0 0 0 1px rgba(206, 211, 212, 0.68),
+    inset 0 0 0 2.5px rgba(6, 8, 9, 0.72),
+    inset 0 2px 3px rgba(255, 255, 255, 0.2),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(3, 4, 5, 0.75),
+    0 2px 4px rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
 
-.cd-lid-grip {
+.cd-lid-print {
   position: absolute;
   left: 50%;
-  bottom: 10px;
-  width: 36px;
-  height: 6px;
-  border-radius: 3px;
-  background: repeating-linear-gradient(
-    90deg,
-    rgba(40, 45, 49, 0.62) 0 1px,
-    rgba(255, 255, 255, 0.28) 1px 2px,
-    transparent 2px 4px
-  );
-  opacity: 0.66;
+  bottom: 5px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
   pointer-events: none;
+}
+
+.cd-lid-print-name {
+  font-family: var(--font-sans);
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  color: rgba(228, 232, 232, 0.84);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
+}
+
+.cd-lid-print-type {
+  padding-left: 0.2em;
+  font-family: var(--font-mono);
+  font-size: 4.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  color: rgba(210, 216, 216, 0.52);
 }
 
 .cd-hinge {
   position: absolute;
   z-index: 4;
-  top: 3px;
-  width: 36px;
-  height: 9px;
-  border-radius: 5px;
-  background: linear-gradient(180deg, #f6f7f7 0%, #c3c7c9 30%, #7e8589 62%, #40464a 100%);
+  top: 1px;
+  width: 24px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #8b9196 0%, #5c6266 34%, #2e3336 70%, #171a1c 100%);
   box-shadow:
-    0 2px 3px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    0 2px 3px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
   pointer-events: none;
 }
 
@@ -894,172 +965,172 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 1px;
   bottom: 1px;
-  width: 4px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #dfe2e3 0%, #6d7478 100%);
+  width: 3px;
+  border-radius: 1.5px;
+  background: linear-gradient(180deg, #c8cccd 0%, #4e5458 100%);
 }
 
 .cd-hinge::before {
-  left: 3px;
+  left: 2px;
 }
 
 .cd-hinge::after {
-  right: 3px;
+  right: 2px;
 }
 
 .cd-hinge--left {
-  left: 44px;
+  left: 48px;
 }
 
 .cd-hinge--right {
-  right: 44px;
+  right: 48px;
 }
 
 /* ------------------------------------------------------------------ */
-/* Right column: wordmark, LED, LCD, keys                              */
+/* Triangular OPEN key on the top surface                              */
 /* ------------------------------------------------------------------ */
 
-.cd-controls {
+.cd-open-key {
   position: absolute;
-  z-index: 2;
-  left: 208px;
-  top: 20px;
-  width: 138px;
-  height: 178px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  pointer-events: none;
+  z-index: 4;
+  left: 203px;
+  top: 136px;
+  width: 44px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.cd-brand-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 14px;
-  padding: 0 3px 0 4px;
-  pointer-events: none;
-}
-
-.cd-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  line-height: 1;
-}
-
-.cd-brand-mark {
-  position: relative;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border: 1.4px solid #58646c;
-  border-radius: 50%;
-}
-
-.cd-brand-mark::before {
-  content: '';
+.cd-open-face {
   position: absolute;
-  inset: 1.7px;
-  border-radius: 50%;
-  background: #58646c;
+  inset: 0;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  background: linear-gradient(140deg, #565b5f 0%, #32363a 34%, #1c1f22 68%, #0f1113 100%);
+  transition: filter 0.15s ease;
 }
 
-.cd-brand-mark::after {
-  content: '';
+.cd-open-key:hover:not(:disabled) .cd-open-face {
+  filter: brightness(1.28);
+}
+
+.cd-open-key:active:not(:disabled) .cd-open-face {
+  filter: brightness(0.9);
+}
+
+.cd-open-key:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.cd-open-key[aria-pressed='true'] .cd-open-face {
+  filter: brightness(1.18);
+}
+
+.cd-open-label {
   position: absolute;
-  left: 50%;
+  z-index: 1;
+  left: 64%;
   top: 50%;
-  width: 1.4px;
-  height: 1.4px;
-  margin: -0.7px 0 0 -0.7px;
-  border-radius: 50%;
-  background: #e9ebeb;
-}
-
-.cd-brand-name {
+  padding-left: 0.1em;
+  transform: translate(-50%, -50%);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 5px;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.26em;
-  color: #3d484f;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.1em;
+  color: rgba(230, 233, 232, 0.82);
+  text-transform: uppercase;
   white-space: nowrap;
+  pointer-events: none;
 }
 
-.cd-led {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #5c6260, #2c3231);
+.cd-open-key[aria-pressed='true'] .cd-open-label {
+  color: #f4d9a6;
+}
+
+/* ------------------------------------------------------------------ */
+/* Front edge: trim, LCD, keys                                         */
+/* ------------------------------------------------------------------ */
+
+.cd-front {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 173px;
+  width: 252px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 6px 6px 15px 15px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%),
+    linear-gradient(180deg, #2c3033 0%, #222628 52%, #141719 100%);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.18),
-    0 0 0 1px rgba(50, 55, 58, 0.7),
-    0 1px 0 rgba(255, 255, 255, 0.4);
-  transition:
-    background 0.25s ease,
-    box-shadow 0.25s ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 2px 4px rgba(0, 0, 0, 0.25),
+    0 0 0 1px rgba(4, 5, 6, 0.7),
+    0 8px 12px -2px rgba(0, 0, 0, 0.55);
 }
 
-.cd-led.is-active {
-  background: radial-gradient(circle at 35% 30%, #f6ffe9 0%, #93dd7b 42%, #34752b 100%);
+.cd-front-trim {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    #8e9497 0%,
+    #d7dada 18%,
+    #aeb3b6 42%,
+    #e5e7e7 62%,
+    #8a9093 86%,
+    #c8cccd 100%
+  );
   box-shadow:
-    0 0 0 1px rgba(42, 48, 44, 0.8),
-    0 0 7px rgba(146, 224, 116, 0.85),
-    inset 0 1px 1px rgba(255, 255, 255, 0.5);
+    0 1px 0 rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  pointer-events: none;
 }
 
-.cd-led.is-busy {
-  background: radial-gradient(circle at 35% 30%, #fff4dd 0%, #ffb64c 45%, #8e4b12 100%);
-  box-shadow:
-    0 0 0 1px rgba(42, 48, 44, 0.8),
-    0 0 8px rgba(255, 174, 74, 0.9),
-    inset 0 1px 1px rgba(255, 255, 255, 0.5);
-  animation: cd-led-pulse 0.8s ease-in-out infinite alternate;
-}
-
-.cd-led.is-open {
-  background: radial-gradient(circle at 35% 30%, #ffe8c4 0%, #e9a34d 45%, #7a4a15 100%);
-  box-shadow:
-    0 0 0 1px rgba(42, 48, 44, 0.8),
-    0 0 6px rgba(255, 184, 96, 0.8),
-    inset 0 1px 1px rgba(255, 255, 255, 0.45);
-}
-
-.cd-led.is-error {
-  background: radial-gradient(circle at 35% 30%, #ffe3d6 0%, #f2634b 48%, #7c2217 100%);
-  box-shadow:
-    0 0 0 1px rgba(42, 48, 44, 0.8),
-    0 0 8px rgba(246, 99, 75, 0.85);
-}
-
-/* LCD */
+/* Period gray-green LCD */
 .cd-lcd {
-  position: relative;
-  height: 62px;
-  padding: 7px 9px 7px;
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  top: 8px;
+  width: 104px;
+  height: 30px;
+  padding: 4px 6px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 3px;
+  gap: 1px;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: 4px;
   background:
-    radial-gradient(120% 100% at 28% 0%, rgba(255, 190, 100, 0.16) 0%, rgba(255, 190, 100, 0) 56%),
-    linear-gradient(158deg, #282a24 0%, #151812 40%, #0a0d0a 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 28%),
+    linear-gradient(160deg, #cfd5c5 0%, #b7c0ad 42%, #919c89 100%);
   box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.9),
-    inset 0 -1px 2px rgba(255, 196, 110, 0.09),
-    0 0 0 2px #5a5d5b,
-    0 0 0 3px rgba(30, 34, 36, 0.7),
-    0 2px 4px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 255, 255, 0.55);
-  color: #ffc678;
+    inset 0 2px 4px rgba(0, 0, 0, 0.5),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.32),
+    0 0 0 1.5px #0c0e0f,
+    0 0 0 2.5px #4b5053,
+    0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #27312a;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 6px rgba(255, 170, 80, 0.32);
   pointer-events: none;
 }
 
@@ -1071,13 +1142,12 @@ onBeforeUnmount(() => {
   border-radius: inherit;
   background: linear-gradient(
     114deg,
-    rgba(255, 255, 255, 0.15) 0%,
-    rgba(255, 255, 255, 0.04) 20%,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.05) 20%,
     rgba(255, 255, 255, 0) 34%,
-    rgba(255, 255, 255, 0) 76%,
-    rgba(255, 255, 255, 0.05) 100%
+    rgba(255, 255, 255, 0) 78%,
+    rgba(255, 255, 255, 0.06) 100%
   );
-  mix-blend-mode: screen;
   pointer-events: none;
 }
 
@@ -1087,17 +1157,17 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 9px;
+  gap: 4px;
+  min-height: 7px;
   line-height: 1;
 }
 
 .cd-lcd-mode {
-  font-size: 8px;
-  font-weight: 600;
+  font-size: 6.5px;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.16em;
-  color: #ffb45c;
+  letter-spacing: 0.1em;
+  color: #394336;
   white-space: nowrap;
 }
 
@@ -1106,16 +1176,15 @@ onBeforeUnmount(() => {
 }
 
 .cd-lcd.is-error .cd-lcd-mode {
-  color: #ff9277;
-  text-shadow: 0 0 7px rgba(255, 110, 80, 0.5);
+  color: #7a241b;
 }
 
 .cd-lcd-track {
-  font-size: 8.5px;
-  font-weight: 500;
+  font-size: 6.5px;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.04em;
-  color: #f0d3a0;
+  letter-spacing: 0.03em;
+  color: #3a4438;
   white-space: nowrap;
 }
 
@@ -1125,105 +1194,94 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .cd-lcd-elapsed {
-  font-size: 24px;
-  font-weight: 500;
-  line-height: 0.88;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 0.82;
   letter-spacing: 0.01em;
-  color: #ffd08a;
-  text-shadow: 0 0 9px rgba(255, 178, 92, 0.36);
+  color: #1f2821;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.22);
   white-space: nowrap;
 }
 
 .cd-lcd-elapsed.is-long {
-  font-size: 18px;
-  line-height: 1.05;
+  font-size: 11.5px;
+  line-height: 1;
 }
 
 .cd-lcd-total {
   flex: none;
-  font-size: 8.5px;
-  font-weight: 500;
+  font-size: 6.5px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.04em;
-  color: rgba(255, 214, 166, 0.8);
+  letter-spacing: 0.02em;
+  color: rgba(31, 40, 33, 0.8);
   white-space: nowrap;
 }
 
 .cd-lcd-sep {
-  margin-right: 2px;
-  opacity: 0.5;
+  margin-right: 1.5px;
+  opacity: 0.55;
 }
 
 .cd-lcd.is-empty .cd-lcd-elapsed,
 .cd-lcd.is-empty .cd-lcd-total,
 .cd-lcd.is-empty .cd-lcd-track {
-  opacity: 0.42;
+  opacity: 0.45;
   text-shadow: none;
 }
 
-.cd-lcd-meter {
-  position: relative;
-  z-index: 1;
-  display: block;
-  flex: none;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 1px;
-  background: rgba(255, 193, 110, 0.14);
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.55);
-  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
-  mask-image: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
-}
-
-.cd-lcd-meter i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, #d98f3c 0%, #ffc26c 55%, #ffe1aa 100%);
-  box-shadow: 0 0 6px rgba(255, 188, 102, 0.35);
-  transition: width 0.24s linear;
-}
-
-/* Keys */
+/* Silver transport keys on the front edge */
 .cd-keys {
+  position: absolute;
+  z-index: 2;
+  left: 121px;
+  top: 8px;
+  width: 121px;
+  height: 30px;
   display: flex;
   align-items: stretch;
-  gap: 4px;
-  width: 100%;
-  height: 36px;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.cd-key-pair {
+  display: flex;
+  flex: 1 1 0;
+  gap: 3px;
+  min-width: 0;
 }
 
 .cd-key {
   position: relative;
   display: flex;
   flex: 1 1 0;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   min-width: 0;
-  height: 36px;
+  height: 30px;
   margin: 0;
-  padding: 0 1px 1px;
+  padding: 0;
   appearance: none;
   -webkit-appearance: none;
-  border: 1px solid #15191c;
-  border-radius: 8px;
+  border: 1px solid #5a5f62;
+  border-radius: 4px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 42%),
-    linear-gradient(180deg, #5a6269 0%, #3b434a 46%, #252b30 100%);
-  color: #eef1f0;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 40%),
+    linear-gradient(180deg, #d8dbda 0%, #bcc1c2 38%, #9ba1a4 76%, #888e91 100%);
+  color: #181c1e;
   font: inherit;
   cursor: pointer;
   pointer-events: auto;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -2px 2px rgba(0, 0, 0, 0.38),
-    0 1px 0 #14181b,
-    0 3px 4px rgba(0, 0, 0, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -3px 3px rgba(0, 0, 0, 0.18),
+    0 1px 0 #0a0c0d,
+    0 2px 3px rgba(0, 0, 0, 0.4);
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
@@ -1240,45 +1298,25 @@ onBeforeUnmount(() => {
 }
 
 .cd-key:active:not(:disabled) {
-  transform: translateY(1.5px);
+  transform: translateY(1.2px);
   box-shadow:
-    inset 0 2px 3px rgba(0, 0, 0, 0.5),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 2px 3px rgba(0, 0, 0, 0.38),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15),
     0 0 0 rgba(0, 0, 0, 0);
 }
 
 .cd-key:disabled {
   cursor: default;
-  opacity: 0.42;
-  filter: saturate(0.6);
+  opacity: 0.4;
+  filter: saturate(0.55);
 }
 
 .cd-key-icon {
   display: block;
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   fill: currentColor;
-}
-
-.cd-key-label {
-  padding-left: 0.06em;
-  font-family: var(--font-mono);
-  font-size: 6px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  opacity: 0.88;
-}
-
-.cd-key--play {
-  color: #ffd28e;
-}
-
-.cd-key--open[aria-pressed='true'] {
-  color: #ffd28e;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1292,16 +1330,7 @@ onBeforeUnmount(() => {
   }
   59%,
   100% {
-    opacity: 0.25;
-  }
-}
-
-@keyframes cd-led-pulse {
-  from {
-    opacity: 0.55;
-  }
-  to {
-    opacity: 1;
+    opacity: 0.3;
   }
 }
 
@@ -1310,13 +1339,16 @@ onBeforeUnmount(() => {
     transition-duration: 1ms;
   }
 
-  .cd-lcd-mode.is-blinking,
-  .cd-led.is-busy {
-    animation: none;
+  .cd-clamp {
+    transition: none;
   }
 
-  .cd-lcd-meter i {
+  .classic-cd.is-open .cd-clamp {
     transition: none;
+  }
+
+  .cd-lcd-mode.is-blinking {
+    animation: none;
   }
 }
 </style>

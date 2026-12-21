@@ -84,21 +84,18 @@ export const FAMILIES: Array<{
     id: 'cassette',
     label: 'Cassette',
     shortLabel: 'TAPE',
-    tagline: '1980s 便携磁带机',
+    tagline: '1979 随身磁带机',
     description: '打开带舱，放入磁带，合上，再按下 PLAY。',
   },
   {
     id: 'cd',
     label: 'CD',
     shortLabel: 'CD',
-    tagline: '1990s 便携 CD 机',
+    tagline: '1984 便携 CD 机',
     description: '掀开上盖，放入光盘，合上，再按下 PLAY。',
   },
-  {
-    id: 'vinyl',
-    label: 'Vinyl',
-    shortLabel: 'VINYL',
-    tagline: '经典直接驱动唱盘',
-    description: '放上唱片，拖动唱臂落针。',
-  },
 ];
+
+// The classic turntable skin remains in the registry for future use, but the
+// desktop-pet UI intentionally exposes only cassette and CD (user feedback
+// 2026-12-22). The component files stay in src/skins/classic/vinyl/.

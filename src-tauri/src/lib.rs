@@ -127,6 +127,9 @@ pub fn run() {
                     .set_always_on_top(initial_settings.always_on_top)
                     .map_err(|error| boxed_error(format!("无法设置窗口置顶：{error}")))?;
                 let _ = window.set_ignore_cursor_events(false);
+                if let Err(error) = commands::apply_pet_window_mode(&window, "pet") {
+                    eprintln!("[window] initial region failed: {error}");
+                }
             }
 
             setup_tray(app)?;

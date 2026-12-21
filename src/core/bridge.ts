@@ -35,8 +35,8 @@ export interface AppBridge {
   startDrag(): Promise<void>;
   /** Resize/re-anchor the transparent pet window for the current interaction. */
   setPetWindowMode(mode: PetWindowMode): Promise<void>;
-  /** True when the system cursor is currently inside the pet window. */
-  isCursorInsideWindow(): Promise<boolean>;
+  /** True when the system cursor is inside the visible region for this mode. */
+  isCursorInsideWindow(mode: PetWindowMode): Promise<boolean>;
 }
 
 export function isTauriRuntime(): boolean {

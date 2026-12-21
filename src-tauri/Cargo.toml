@@ -1,7 +1,7 @@
 [package]
 name = "spindle"
-version = "0.2.0"
-description = "Spindle — a tiny classic turntable, cassette and CD player for Bilibili releases"
+version = "0.3.0"
+description = "Spindle — a tiny classic Walkman and D-50 style desktop player for Bilibili releases"
 authors = ["Spindle"]
 edition = "2021"
 
@@ -28,3 +28,9 @@ uuid = { version = "1", features = ["v4"] }
 [features]
 # This feature is used for production builds or when a dev server is not running.
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(windows)'.dependencies]
+# SetWindowRgn lets the fixed-size outer window have a visible/hit region that
+# matches the current pet mode. Changing the region avoids resizing WebView2,
+# which caused a visible full-page refresh when the shelf opened.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }

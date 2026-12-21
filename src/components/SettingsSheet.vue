@@ -146,9 +146,6 @@ onBeforeUnmount(resetConfirm);
             </span>
           </button>
         </div>
-        <p class="paper-note">
-          {{ activeSkin.description }} 当前机型由 {{ activeSkin.name }} 的播放器与唱片架物件共同呈现。
-        </p>
       </section>
 
       <section class="ink-section">
@@ -253,9 +250,45 @@ onBeforeUnmount(resetConfirm);
         </p>
       </section>
 
+      <section class="ink-section history-section">
+        <div class="ink-section-head">
+          <h3 class="ink-section-title">04 / 参考机型</h3>
+          <span class="section-stamp">ARCHIVE</span>
+        </div>
+
+        <article class="prototype-card">
+          <header class="prototype-head">
+            <strong>Sony Walkman TPS-L2</strong>
+            <span>1979</span>
+          </header>
+          <p>
+            1979 年，Sony 在日本推出 TPS-L2，Walkman 系列由此开始。它只比一盘磁带稍大，
+            双耳机插孔可以让两个人同时听，橙色 HOTLINE 键则能在不摘耳机的情况下暂停音乐、
+            通过内置麦克风交谈。本项目的磁带机用它作为蓝银配色、双耳机孔与橙色按钮的参考。
+          </p>
+        </article>
+
+        <article class="prototype-card">
+          <header class="prototype-head">
+            <strong>Sony D-50（后称 Discman 系列）</strong>
+            <span>1984</span>
+          </header>
+          <p>
+            1984 年登场的 D-50 被日本国立科学博物馆列为世界首款便携 CD 播放器。
+            约 590g 的铝与工程塑料机身，用顶部的大圆掀盖容纳光盘，让 CD 第一次离开客厅。
+            本项目的 CD 机参考了它的深色方形机身、大圆盖与前置显示/按键布局。
+          </p>
+        </article>
+
+        <p class="paper-note">
+          本项目与 Sony 没有关联；设备本体不印厂商 Logo。原型资料与出处见
+          <span class="inline-kbd">docs/MODEL_HISTORY.md</span>。
+        </p>
+      </section>
+
       <section class="ink-section about-section">
         <div class="ink-section-head">
-          <h3 class="ink-section-title">04 / 关于</h3>
+          <h3 class="ink-section-title">05 / 关于</h3>
           <span class="section-stamp">V{{ version }}</span>
         </div>
         <div class="about-copy">
@@ -307,9 +340,47 @@ onBeforeUnmount(resetConfirm);
   letter-spacing: 0.1em;
 }
 
+.prototype-card {
+  margin-bottom: 9px;
+  padding: 11px 12px 10px;
+  border-left: 3px solid rgba(158, 64, 31, 0.55);
+  background: rgba(255, 253, 247, 0.3);
+}
+
+.prototype-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+}
+
+.prototype-head strong {
+  color: #2f2117;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.prototype-head span {
+  flex: none;
+  color: rgba(111, 56, 28, 0.64);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.prototype-card p {
+  margin: 0;
+  color: rgba(51, 34, 21, 0.7);
+  font-size: 10.5px;
+  line-height: 1.68;
+}
+
 .family-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
 }
 

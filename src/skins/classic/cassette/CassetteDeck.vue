@@ -5,16 +5,23 @@ import type { DeckModel, EngineStatus, ScanDirection } from '../../../core/types
 import type { DeckEmits } from '../../types';
 
 /**
- * CLASSIC CASSETTE — a compact blue/silver portable player, 1980s.
+ * CLASSIC CASSETTE — an original, close-reading of the 1979 portable
+ * cassette-player family: portrait/near-square body, deep blue metal front,
+ * brushed silver side strip, dark front door/window, two top headphone jacks
+ * and a small orange "hotline"-style tab. No brand marks or model badges.
  *
- * The deck is a pure view of `DeckModel`. It emits intents and never touches
- * the engine, bridge, audio or network. The "ritual" is physical: the tinted
- * lid is a real button that swings open on its bottom hinge, EJECT/OPEN toggles
- * the same bay, and media only starts moving once the model reports playing.
+ * Geometry (CSS px, centred in the 400×240 stage):
+ *   230 × 224 object
+ *   front plate   186 × 210 at (0, 14)
+ *   silver strip   44 × 222 at (186, 2)   — five transport keys stacked in it
+ *   door/window   170 × 134 at (7, 56)    — bay 162 × 126; lid left-hinged
+ *   top surface   186 × 22  at (0, 2)     — jacks, hotline tab, small print
  *
- * Reels are driven by requestAnimationFrame and keep their own accumulated
- * angle, so stopping leaves the hubs exactly where they were. The animation
- * loop does not exist unless the model is actually playing or scanning.
+ * The deck is a pure view of `DeckModel`: it emits intents and never touches
+ * the engine, bridge, audio or network. The tinted lid is a real button that
+ * swings open on its left hinge; EJECT/OPEN toggles the same bay. Reels only
+ * turn when the model reports `playing` or `scanning`, never when media is
+ * inserted with autoPlay off.
  */
 const props = withDefaults(
   defineProps<{
@@ -41,6 +48,7 @@ const isPlaying = computed(() => status.value === 'playing');
 const isScanning = computed(() => status.value === 'scanning');
 const isLoading = computed(() => status.value === 'loading');
 const isError = computed(() => status.value === 'error');
+const pilotLit = computed(() => isPlaying.value || isScanning.value || isLoading.value);
 
 const releaseTitle = computed(() => release.value?.title?.trim() || 'Untitled tape');
 const releaseArtist = computed(() => release.value?.artist?.trim() || 'Unknown artist');
@@ -374,15 +382,116 @@ onBeforeUnmount(() => {
   <div class="classic-root">
     <div
       class="player"
-      :class="{ 'is-open': lidOpen, 'is-static': isStatic }"
+      :class="{ 'is-open': lidOpen, 'is-static': isStatic, 'is-awake': pilotLit }"
       role="group"
       :aria-label="playerLabel"
     >
-      <!-- Top edge: brushed rail with five mechanical keys -->
-      <div class="top-rail">
-        <span class="rail-print rail-print--left" aria-hidden="true">AUTO STOP</span>
+      <!-- Exposed top surface: two headphone jacks and the orange hotline tab -->
+      <div class="top-edge" aria-hidden="true">
+        <span class="jack jack--a"></span>
+        <span class="jack jack--b"></span>
+        <span class="top-print top-print--phones">PHONES</span>
+        <span class="top-print top-print--auto">AUTO SHUT-OFF</span>
+      </div>
+      <span class="hotline" aria-hidden="true"></span>
 
-        <div class="keys" role="group" aria-label="Transport controls">
+      <!-- Deep blue front plate -->
+      <div class="front">
+        <span class="front-line" aria-hidden="true">STEREO CASSETTE PLAYER</span>
+        <span class="front-stereo" aria-hidden="true">STEREO</span>
+        <span class="front-foot" aria-hidden="true">DC 3V</span>
+
+        <div class="window">
+          <span class="window-frame" aria-hidden="true"></span>
+
+          <div class="bay">
+            <div v-if="release" class="bay-cassette">
+              <div class="cassette" :style="packStyle">
+                <span class="cassette-screw cassette-screw--tl" aria-hidden="true"></span>
+                <span class="cassette-screw cassette-screw--tr" aria-hidden="true"></span>
+                <span class="cassette-screw cassette-screw--bl" aria-hidden="true"></span>
+                <span class="cassette-screw cassette-screw--br" aria-hidden="true"></span>
+
+                <div class="cassette-label">
+                  <div class="label-head" aria-hidden="true">
+                    <span>SIDE A</span>
+                    <span>{{ trackMeta }}</span>
+                  </div>
+                  <div class="label-main">
+                    <div class="label-cover">
+                      <CoverArt
+                        :src="coverSource"
+                        :title="releaseTitle"
+                        :artist="releaseArtist"
+                        subtitle="SIDE A"
+                      />
+                    </div>
+                    <div class="label-copy">
+                      <strong class="label-title" :title="releaseTitle">{{ releaseTitle }}</strong>
+                      <span class="label-artist">{{ releaseArtist }}</span>
+                    </div>
+                  </div>
+                  <span class="label-progress" aria-hidden="true">
+                    <i :style="{ width: progressWidth }"></i>
+                  </span>
+                </div>
+
+                <div class="reel-window" aria-hidden="true">
+                  <span class="reel reel--left">
+                    <span ref="leftReel" class="reel-spin">
+                      <span class="reel-pack"></span>
+                      <span class="reel-hub"></span>
+                    </span>
+                  </span>
+                  <span class="reel reel--right">
+                    <span ref="rightReel" class="reel-spin">
+                      <span class="reel-pack"></span>
+                      <span class="reel-hub"></span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div v-else class="bay-empty">
+              <span class="bay-hint">{{ bayHint }}</span>
+              <span class="bay-capstan bay-capstan--left" aria-hidden="true"></span>
+              <span class="bay-capstan bay-capstan--right" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <!-- The tinted front lid: a real button, hinged on its left edge. -->
+          <button
+            type="button"
+            class="door"
+            :class="{ 'is-open': lidOpen }"
+            :disabled="doorDisabled"
+            :aria-label="doorAriaLabel"
+            :title="doorAriaLabel"
+            :aria-pressed="lidOpen ? 'true' : 'false'"
+            @click="pressDoor"
+          >
+            <span class="door-face door-face--front" aria-hidden="true">
+              <span class="door-pull"></span>
+              <span class="door-glare"></span>
+            </span>
+            <span class="door-face door-face--back" aria-hidden="true">
+              <span class="door-back-well"></span>
+            </span>
+          </button>
+
+          <span class="window-hinge window-hinge--top" aria-hidden="true"></span>
+          <span class="window-hinge window-hinge--bottom" aria-hidden="true"></span>
+        </div>
+      </div>
+
+      <!-- Brushed silver side strip: the five mechanical transport keys -->
+      <div class="strip">
+        <span class="strip-screw strip-screw--top" aria-hidden="true"></span>
+        <span class="strip-screw strip-screw--bottom" aria-hidden="true"></span>
+        <span class="pilot" aria-hidden="true"></span>
+
+        <div class="key-bank" role="group" aria-label="Transport controls">
           <button
             type="button"
             class="key key--scan"
@@ -477,102 +586,6 @@ onBeforeUnmount(() => {
             </span>
           </button>
         </div>
-
-        <span class="rail-print rail-print--right" aria-hidden="true">DC 3V</span>
-      </div>
-
-      <!-- Blue metal shell -->
-      <div class="shell">
-        <div class="window">
-          <span class="window-frame" aria-hidden="true"></span>
-
-          <div class="bay">
-            <div v-if="release" class="bay-cassette">
-              <div class="cassette" :style="packStyle">
-                <span class="cassette-screw cassette-screw--tl" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--tr" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--bl" aria-hidden="true"></span>
-                <span class="cassette-screw cassette-screw--br" aria-hidden="true"></span>
-
-                <div class="cassette-label">
-                  <div class="label-head" aria-hidden="true">
-                    <span>SIDE A</span>
-                    <span>{{ trackMeta }}</span>
-                  </div>
-                  <div class="label-main">
-                    <div class="label-cover">
-                      <CoverArt
-                        :src="coverSource"
-                        :title="releaseTitle"
-                        :artist="releaseArtist"
-                        subtitle="SIDE A"
-                      />
-                    </div>
-                    <div class="label-copy">
-                      <strong class="label-title" :title="releaseTitle">{{ releaseTitle }}</strong>
-                      <span class="label-artist">{{ releaseArtist }}</span>
-                    </div>
-                  </div>
-                  <span class="label-progress" aria-hidden="true">
-                    <i :style="{ width: progressWidth }"></i>
-                  </span>
-                </div>
-
-                <div class="reel-window" aria-hidden="true">
-                  <span class="reel reel--left">
-                    <span ref="leftReel" class="reel-spin">
-                      <span class="reel-pack"></span>
-                      <span class="reel-hub"></span>
-                    </span>
-                  </span>
-                  <span class="reel reel--right">
-                    <span ref="rightReel" class="reel-spin">
-                      <span class="reel-pack"></span>
-                      <span class="reel-hub"></span>
-                    </span>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div v-else class="bay-empty">
-              <span class="bay-hint">{{ bayHint }}</span>
-              <span class="bay-capstan bay-capstan--left" aria-hidden="true"></span>
-              <span class="bay-capstan bay-capstan--right" aria-hidden="true"></span>
-            </div>
-          </div>
-
-          <!-- The tinted lid itself: click to open / close. -->
-          <button
-            type="button"
-            class="door"
-            :class="{ 'is-open': lidOpen }"
-            :disabled="doorDisabled"
-            :aria-label="doorAriaLabel"
-            :title="doorAriaLabel"
-            :aria-pressed="lidOpen ? 'true' : 'false'"
-            @click="pressDoor"
-          >
-            <span class="door-face door-face--front" aria-hidden="true">
-              <span class="door-pull"></span>
-              <span class="door-glare"></span>
-            </span>
-            <span class="door-face door-face--back" aria-hidden="true">
-              <span class="door-back-well"></span>
-            </span>
-          </button>
-
-          <span class="window-hinge" aria-hidden="true"></span>
-        </div>
-
-        <div class="footer">
-          <span class="jack" aria-hidden="true">
-            <i class="jack-hole"></i>
-            <em>PHONES</em>
-          </span>
-          <span class="footer-print" aria-hidden="true">STEREO CASSETTE PLAYER</span>
-          <span class="footer-balance" aria-hidden="true"></span>
-        </div>
       </div>
 
       <p class="sr-only" role="status">{{ liveStatus }}</p>
@@ -592,15 +605,15 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   background: transparent;
-  color: #eaf2f8;
+  color: #ecf4fb;
   font-family: var(--font-sans);
   pointer-events: none;
 }
 
 .player {
   position: relative;
-  width: 356px;
-  height: 194px;
+  width: 230px;
+  height: 224px;
   isolation: isolate;
   pointer-events: none;
 }
@@ -610,104 +623,631 @@ onBeforeUnmount(() => {
   content: '';
   position: absolute;
   z-index: 0;
-  left: 12px;
-  right: 12px;
-  bottom: -9px;
-  height: 26px;
+  right: 10px;
+  bottom: -6px;
+  left: 10px;
+  height: 18px;
   background: radial-gradient(
-    ellipse at 50% 50%,
+    ellipse at 50% 45%,
     rgba(0, 0, 0, 0.56) 0%,
-    rgba(0, 0, 0, 0.26) 44%,
+    rgba(0, 0, 0, 0.25) 44%,
     rgba(0, 0, 0, 0) 72%
   );
   pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ */
-/* Brushed silver top rail with mechanical keys                        */
+/* Top surface: headphone jacks, hotline tab, period print             */
 /* ------------------------------------------------------------------ */
 
-.top-rail {
+.top-edge {
   position: absolute;
   z-index: 4;
-  top: 0;
-  left: 6px;
-  right: 6px;
-  height: 33px;
-  border-radius: 12px 12px 4px 4px;
+  top: 2px;
+  left: 0;
+  width: 186px;
+  height: 22px;
+  border-radius: 9px 3px 0 0;
   background:
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.58) 0%,
-      rgba(255, 255, 255, 0.08) 30%,
-      rgba(0, 0, 0, 0.1) 72%,
-      rgba(0, 0, 0, 0.3) 100%
+      rgba(255, 255, 255, 0.3) 0%,
+      rgba(255, 255, 255, 0.06) 34%,
+      rgba(0, 0, 0, 0.12) 72%,
+      rgba(0, 0, 0, 0.32) 100%
     ),
-    linear-gradient(
-      180deg,
-      rgba(228, 234, 237, 0.86) 0%,
-      rgba(176, 186, 192, 0.82) 44%,
-      rgba(140, 151, 158, 0.86) 70%,
-      rgba(199, 206, 210, 0.8) 100%
-    ),
-    url('/textures/brushed.png') center / cover,
-    #aab3b8;
+    linear-gradient(180deg, #4c79bd 0%, #345fa2 48%, #254886 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
-    0 0 0 1px rgba(7, 15, 25, 0.58),
-    0 4px 8px rgba(0, 0, 0, 0.38);
-}
-
-.top-rail::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -3px;
-  height: 4px;
-  border-radius: 0 0 8px 8px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.42), transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(5, 12, 24, 0.45),
+    0 3px 5px rgba(0, 0, 0, 0.32);
   pointer-events: none;
 }
 
-.rail-print {
+.top-edge::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.38), transparent);
+  pointer-events: none;
+}
+
+.jack {
+  position: absolute;
+  top: 8px;
+  width: 13px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    #020304 0 30%,
+    #1c2825 35% 50%,
+    #7cb58f 54% 68%,
+    #c9d1ca 72% 84%,
+    #28323a 88% 100%
+  );
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.jack--a {
+  left: 10px;
+}
+
+.jack--b {
+  left: 26px;
+}
+
+.top-print {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
   font-family: var(--font-mono);
-  font-size: 5.2px;
-  font-weight: 600;
+  font-size: 4.4px;
+  font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.18em;
-  color: rgba(20, 35, 47, 0.62);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  letter-spacing: 0.15em;
+  color: rgba(233, 243, 252, 0.68);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
 }
 
-.rail-print--left {
-  left: 11px;
+.top-print--phones {
+  left: 43px;
 }
 
-.rail-print--right {
-  right: 11px;
+.top-print--auto {
+  left: 74px;
 }
 
-.keys {
+.hotline {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 151px;
+  width: 26px;
+  height: 14px;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, #ffbe55 0%, #f39a1f 38%, #d47a0c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(80, 35, 0, 0.45),
+    0 2px 3px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.hotline::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  left: 4px;
+  height: 1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+/* ------------------------------------------------------------------ */
+/* Deep blue front plate                                               */
+/* ------------------------------------------------------------------ */
+
+.front {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  left: 0;
+  width: 186px;
+  height: 210px;
+  border-radius: 2px 0 0 13px / 2px 0 0 13px;
+  background:
+    radial-gradient(110% 80% at 12% -8%, rgba(140, 190, 245, 0.36), transparent 55%),
+    linear-gradient(
+      178deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.03) 16%,
+      rgba(0, 0, 0, 0.1) 72%,
+      rgba(0, 0, 0, 0.3) 100%
+    ),
+    linear-gradient(165deg, #2f59a0 0%, #274c8c 32%, #1b3970 62%, #112852 86%, #0c1f40 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(180, 210, 245, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.45),
+    0 7px 12px rgba(0, 0, 0, 0.34);
+}
+
+.front::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: inherit;
+  background: url('/textures/brushed.png') center / cover;
+  opacity: 0.32;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.front-line {
+  position: absolute;
+  z-index: 2;
+  top: 11px;
+  left: 9px;
+  font-family: var(--font-mono);
+  font-size: 4.8px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.17em;
+  color: rgba(235, 244, 253, 0.6);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.front-stereo {
+  position: absolute;
+  z-index: 2;
+  top: 17px;
+  left: 8px;
+  padding-left: 0.22em;
+  font-family: var(--font-sans);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: 0.22em;
+  color: transparent;
+  -webkit-text-stroke: 0.7px rgba(232, 242, 252, 0.78);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@supports not (-webkit-text-stroke: 1px #000) {
+  .front-stereo {
+    color: rgba(232, 242, 252, 0.78);
+  }
+}
+
+.front-foot {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 9px;
+  left: 0;
+  font-family: var(--font-mono);
+  font-size: 5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  color: rgba(235, 244, 253, 0.55);
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Front window, bay and left-hinged tinted lid                        */
+/* ------------------------------------------------------------------ */
+
+.window {
+  position: absolute;
+  z-index: 3;
+  top: 42px;
+  left: 7px;
+  width: 170px;
+  height: 134px;
+  perspective: 900px;
+  perspective-origin: 50% 50%;
+}
+
+.window-frame {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: 9px;
+  background:
+    linear-gradient(
+      158deg,
+      #37495c 0%,
+      #16232f 32%,
+      #070d14 70%,
+      #03070b 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(224, 240, 252, 0.3),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.04),
+    0 0 0 1px rgba(4, 9, 15, 0.9),
+    0 3px 6px rgba(0, 0, 0, 0.45);
+}
+
+.bay {
+  position: absolute;
+  z-index: 2;
+  inset: 4px;
+  overflow: hidden;
+  border-radius: 6px;
+  background:
+    radial-gradient(ellipse at 50% 38%, #2b3946 0%, #131c24 52%, #070c11 100%);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.86),
+    inset 0 0 0 1px rgba(201, 226, 246, 0.11),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.bay::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.4), transparent 22%, transparent 78%, rgba(0, 0, 0, 0.3)),
+    linear-gradient(112deg, rgba(255, 255, 255, 0.05) 0%, transparent 26%, transparent 76%, rgba(0, 0, 0, 0.1) 100%);
+  pointer-events: none;
+}
+
+.bay-empty {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+}
+
+.bay-hint {
+  position: absolute;
+  top: 37%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 6.6px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  color: rgba(224, 238, 249, 0.52);
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  transition: color 0.25s ease;
+}
+
+.player.is-open .bay-hint {
+  color: rgba(240, 248, 254, 0.8);
+}
+
+.bay-capstan {
+  position: absolute;
+  top: 67.4%;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 38% 32%,
+    #d8dfe3 0%,
+    #a2acb2 28%,
+    #5d6971 55%,
+    #1a2229 78%,
+    #05090d 100%
+  );
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  opacity: 0.86;
+}
+
+.bay-capstan--left {
+  left: 30.9%;
+  transform: translateX(-50%);
+}
+
+.bay-capstan--right {
+  left: 69.1%;
+  transform: translateX(-50%);
+}
+
+/* The lid: a real button, hinged along its left edge. */
+.door {
+  position: absolute;
+  z-index: 3;
+  inset: 4px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: transparent;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+  transform-origin: 0% 50%;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+  transition: transform 540ms cubic-bezier(0.22, 0.72, 0.18, 1);
+}
+
+.door.is-open {
+  transform: rotateY(-98deg);
+}
+
+.door:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.door-face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.door-face--front {
+  background:
+    linear-gradient(
+      118deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 16%,
+      transparent 32%,
+      transparent 72%,
+      rgba(255, 255, 255, 0.05) 100%
+    ),
+    linear-gradient(
+      155deg,
+      rgba(38, 70, 100, 0.34) 0%,
+      rgba(20, 41, 63, 0.4) 42%,
+      rgba(6, 14, 24, 0.62) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(211, 234, 252, 0.42),
+    inset 0 0 0 2.5px rgba(5, 11, 18, 0.6),
+    inset 0 2px 8px rgba(0, 0, 0, 0.34);
+}
+
+.door-pull {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 3px;
+  height: 18px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(7, 14, 22, 0.72), rgba(32, 51, 70, 0.55));
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.door-glare {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 23%,
+    rgba(255, 255, 255, 0.2) 34%,
+    rgba(255, 255, 255, 0.04) 42%,
+    transparent 55%
+  );
+  opacity: 0.85;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.door:not(:disabled):hover .door-glare {
+  opacity: 1;
+}
+
+.door-face--back {
+  transform: rotateY(180deg);
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      transparent 30%,
+      transparent 70%,
+      rgba(0, 0, 0, 0.3) 100%
+    ),
+    linear-gradient(160deg, #35495c 0%, #111b25 52%, #1c2b39 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(214, 232, 246, 0.42),
+    inset 0 0 0 3px rgba(6, 12, 18, 0.6),
+    inset 0 0 20px rgba(0, 0, 0, 0.6);
+}
+
+.door-back-well {
+  position: absolute;
+  inset: 12% 16%;
+  border-radius: 5px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 45%),
+    rgba(4, 8, 12, 0.46);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.66),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.window-hinge {
+  position: absolute;
+  z-index: 4;
+  left: -2px;
+  width: 4px;
+  height: 17px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #f2f6f8, #aeb7bc 45%, #5f6a70 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(8, 16, 24, 0.5);
+  pointer-events: none;
+}
+
+.window-hinge--top {
+  top: 28%;
+}
+
+.window-hinge--bottom {
+  bottom: 22%;
+}
+
+/* ------------------------------------------------------------------ */
+/* Brushed silver side strip and key rail                              */
+/* ------------------------------------------------------------------ */
+
+.strip {
+  position: absolute;
+  z-index: 5;
+  top: 2px;
+  left: 186px;
+  width: 44px;
+  height: 222px;
+  border-radius: 2px 10px 13px 0 / 2px 10px 13px 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.08) 14%,
+      rgba(0, 0, 0, 0.03) 50%,
+      rgba(0, 0, 0, 0.26) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(228, 235, 238, 0.92) 0%,
+      rgba(198, 206, 211, 0.9) 12%,
+      rgba(167, 177, 183, 0.92) 42%,
+      rgba(199, 207, 211, 0.9) 80%,
+      rgba(155, 166, 173, 0.94) 100%
+    ),
+    url('/textures/brushed.png') center / cover,
+    #aab3b8;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.7),
+    inset -1px 0 0 rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(5, 11, 20, 0.55),
+    0 6px 10px rgba(0, 0, 0, 0.32);
+}
+
+.strip-screw {
   position: absolute;
   left: 50%;
-  top: 4px;
-  display: flex;
-  gap: 6px;
-  height: 24px;
+  width: 5px;
+  height: 5px;
   transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f4f7f6, #b1babd 48%, #5e696f 100%);
+  box-shadow:
+    0 0 0 0.7px rgba(5, 10, 15, 0.55),
+    0 0.5px 1px rgba(0, 0, 0, 0.4);
+}
+
+.strip-screw::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 20%;
+  left: 20%;
+  height: 0.6px;
+  background: #222b31;
+  transform: translateY(-50%) rotate(34deg);
+}
+
+.strip-screw--top {
+  top: 9px;
+}
+
+.strip-screw--bottom {
+  bottom: 8px;
+  transform: translateX(-50%) rotate(20deg);
+}
+
+.pilot {
+  position: absolute;
+  right: 50%;
+  bottom: 22px;
+  width: 7px;
+  height: 7px;
+  transform: translateX(50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #3c4a3f 0%, #14201a 55%, #060a08 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(10, 18, 14, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.player.is-awake .pilot {
+  background: radial-gradient(circle at 38% 32%, #d8ffe5 0%, #78d49a 35%, #2f8d54 70%, #0c2a19 100%);
+  box-shadow:
+    0 0 6px rgba(120, 220, 160, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5),
+    0 0 0 1px rgba(9, 20, 14, 0.65);
+}
+
+.key-bank {
+  position: absolute;
+  z-index: 2;
+  top: 34px;
+  left: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  width: 40px;
+  height: 142px;
+  padding: 3px 1px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(9, 17, 28, 0.85), rgba(5, 10, 17, 0.92));
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .key {
   position: relative;
   display: block;
-  width: 40px;
+  flex: none;
+  width: 38px;
   height: 24px;
   margin: 0;
   padding: 0;
@@ -811,340 +1351,6 @@ onBeforeUnmount(() => {
 }
 
 /* ------------------------------------------------------------------ */
-/* Blue anodized shell                                                 */
-/* ------------------------------------------------------------------ */
-
-.shell {
-  position: absolute;
-  z-index: 2;
-  top: 20px;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: 15px;
-  background:
-    radial-gradient(90% 130% at 16% -12%, rgba(153, 213, 255, 0.44), transparent 55%),
-    linear-gradient(
-      178deg,
-      rgba(255, 255, 255, 0.24) 0%,
-      rgba(255, 255, 255, 0.02) 16%,
-      rgba(0, 0, 0, 0.12) 72%,
-      rgba(0, 0, 0, 0.34) 100%
-    ),
-    linear-gradient(158deg, #4a87b7 0%, #2c6797 26%, #1b4b74 55%, #11344f 80%, #0b2235 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(207, 229, 244, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.55),
-    0 2px 2px rgba(0, 0, 0, 0.46),
-    0 9px 14px rgba(0, 0, 0, 0.4),
-    0 22px 30px -10px rgba(0, 0, 0, 0.52);
-}
-
-.shell::before {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  border-radius: inherit;
-  background: url('/textures/brushed.png') center / cover;
-  opacity: 0.6;
-  mix-blend-mode: soft-light;
-  pointer-events: none;
-}
-
-.shell::after {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.5),
-    inset 0 0 0 1px rgba(4, 14, 25, 0.5);
-  pointer-events: none;
-}
-
-/* ------------------------------------------------------------------ */
-/* Window surround, open bay and hinged tinted lid                     */
-/* ------------------------------------------------------------------ */
-
-.window {
-  position: absolute;
-  z-index: 3;
-  top: 15px;
-  left: 50%;
-  width: 278px;
-  height: 136px;
-  transform: translateX(-50%);
-  perspective: 900px;
-  perspective-origin: 50% 50%;
-}
-
-.window-frame {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  border-radius: 11px;
-  background:
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.6) 0%,
-      rgba(255, 255, 255, 0.08) 30%,
-      rgba(0, 0, 0, 0.12) 72%,
-      rgba(0, 0, 0, 0.34) 100%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(224, 231, 235, 0.86) 0%,
-      rgba(174, 184, 190, 0.82) 42%,
-      rgba(136, 147, 154, 0.88) 72%,
-      rgba(201, 208, 212, 0.8) 100%
-    ),
-    url('/textures/brushed.png') center / cover,
-    #aab3b8;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.44),
-    0 0 0 1px rgba(6, 15, 24, 0.64),
-    0 3px 7px rgba(0, 0, 0, 0.4),
-    0 10px 16px rgba(0, 0, 0, 0.28);
-}
-
-.bay {
-  position: absolute;
-  z-index: 2;
-  inset: 4px;
-  overflow: hidden;
-  border-radius: 8px;
-  background:
-    radial-gradient(ellipse at 50% 38%, #2a3742 0%, #131c24 52%, #070c11 100%);
-  box-shadow:
-    inset 0 2px 8px rgba(0, 0, 0, 0.86),
-    inset 0 0 0 1px rgba(201, 226, 246, 0.11),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.bay::after {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  border-radius: inherit;
-  background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.4), transparent 22%, transparent 78%, rgba(0, 0, 0, 0.3)),
-    linear-gradient(112deg, rgba(255, 255, 255, 0.05) 0%, transparent 26%, transparent 76%, rgba(0, 0, 0, 0.1) 100%);
-  pointer-events: none;
-}
-
-.bay-empty {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-}
-
-.bay-hint {
-  position: absolute;
-  top: 39%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: var(--font-mono);
-  font-size: 7px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.2em;
-  color: rgba(224, 238, 249, 0.52);
-  text-align: center;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
-  white-space: nowrap;
-  transition: color 0.25s ease;
-}
-
-.player.is-open .bay-hint {
-  color: rgba(240, 248, 254, 0.8);
-}
-
-.bay-capstan {
-  position: absolute;
-  top: 71.5%;
-  width: 12px;
-  height: 12px;
-  margin-top: -6px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 38% 32%,
-    #d8dfe3 0%,
-    #a2acb2 28%,
-    #5d6971 55%,
-    #1a2229 78%,
-    #05090d 100%
-  );
-  box-shadow:
-    0 2px 3px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  opacity: 0.86;
-}
-
-.bay-capstan--left {
-  left: 35.6%;
-  transform: translateX(-50%);
-}
-
-.bay-capstan--right {
-  left: 64.4%;
-  transform: translateX(-50%);
-}
-
-/* The lid: a real button, hinged along its bottom edge. */
-.door {
-  position: absolute;
-  z-index: 3;
-  inset: 4px;
-  width: auto;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: transparent;
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  -webkit-appearance: none;
-  appearance: none;
-  transform-origin: 50% 100%;
-  transform-style: preserve-3d;
-  transform: rotateX(0deg);
-  transition: transform 540ms cubic-bezier(0.22, 0.72, 0.18, 1);
-}
-
-.door.is-open {
-  transform: rotateX(-98deg);
-}
-
-.door:disabled {
-  cursor: default;
-  pointer-events: none;
-}
-
-.door-face {
-  position: absolute;
-  inset: 0;
-  display: block;
-  overflow: hidden;
-  border-radius: inherit;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.door-face--front {
-  background:
-    linear-gradient(
-      118deg,
-      rgba(255, 255, 255, 0.16) 0%,
-      rgba(255, 255, 255, 0.04) 16%,
-      transparent 32%,
-      transparent 72%,
-      rgba(255, 255, 255, 0.05) 100%
-    ),
-    linear-gradient(
-      155deg,
-      rgba(38, 70, 100, 0.34) 0%,
-      rgba(20, 41, 63, 0.4) 42%,
-      rgba(6, 14, 24, 0.62) 100%
-    );
-  box-shadow:
-    inset 0 0 0 1px rgba(211, 234, 252, 0.42),
-    inset 0 0 0 2.5px rgba(5, 11, 18, 0.6),
-    inset 0 2px 8px rgba(0, 0, 0, 0.34);
-}
-
-.door-pull {
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  width: 34px;
-  height: 5px;
-  transform: translateX(-50%);
-  border-radius: 3px;
-  background: linear-gradient(180deg, rgba(7, 14, 22, 0.72), rgba(32, 51, 70, 0.55));
-  box-shadow:
-    inset 0 1px 1px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.14);
-  pointer-events: none;
-}
-
-.door-glare {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    108deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.06) 23%,
-    rgba(255, 255, 255, 0.2) 34%,
-    rgba(255, 255, 255, 0.04) 42%,
-    transparent 55%
-  );
-  opacity: 0.85;
-  transition: opacity 0.2s ease;
-  pointer-events: none;
-}
-
-.door:not(:disabled):hover .door-glare {
-  opacity: 1;
-}
-
-.door-face--back {
-  transform: rotateX(180deg);
-  background:
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      transparent 30%,
-      transparent 70%,
-      rgba(0, 0, 0, 0.3) 100%
-    ),
-    linear-gradient(160deg, #35495c 0%, #111b25 52%, #1c2b39 100%);
-  box-shadow:
-    inset 0 0 0 1.5px rgba(214, 232, 246, 0.42),
-    inset 0 0 0 3px rgba(6, 12, 18, 0.6),
-    inset 0 0 20px rgba(0, 0, 0, 0.6);
-}
-
-.door-back-well {
-  position: absolute;
-  inset: 16% 11%;
-  border-radius: 6px;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 45%),
-    rgba(4, 8, 12, 0.46);
-  box-shadow:
-    inset 0 2px 8px rgba(0, 0, 0, 0.66),
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.window-hinge {
-  position: absolute;
-  z-index: 4;
-  left: 50%;
-  bottom: 1px;
-  width: 44px;
-  height: 5px;
-  transform: translateX(-50%);
-  border-radius: 2px;
-  background: linear-gradient(180deg, rgba(235, 240, 243, 0.95), #9ba5ab 45%, #5f6a70 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 1px 2px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(8, 16, 24, 0.5);
-  pointer-events: none;
-}
-
-/* ------------------------------------------------------------------ */
 /* Cassette inside the bay                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1153,7 +1359,7 @@ onBeforeUnmount(() => {
   z-index: 1;
   top: 50%;
   left: 50%;
-  width: 198px;
+  width: 158px;
   aspect-ratio: 1.58;
   transform: translate(-50%, -50%);
   container-type: inline-size;
@@ -1343,7 +1549,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: #221810;
   font-family: var(--font-display);
-  font-size: 5.3cqw;
+  font-size: 5.8cqw;
   font-weight: 600;
   line-height: 1.02;
   letter-spacing: -0.015em;
@@ -1493,71 +1699,6 @@ onBeforeUnmount(() => {
 }
 
 /* ------------------------------------------------------------------ */
-/* Footer print and headphone jack                                     */
-/* ------------------------------------------------------------------ */
-
-.footer {
-  position: absolute;
-  z-index: 2;
-  right: 18px;
-  bottom: 0;
-  left: 18px;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 10px;
-  height: 23px;
-  color: rgba(236, 245, 251, 0.68);
-  font-family: var(--font-mono);
-  font-size: 5.4px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
-}
-
-.footer-print {
-  white-space: nowrap;
-}
-
-.jack {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 5px;
-  font-style: normal;
-}
-
-.jack-hole {
-  display: block;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 50% 50%,
-    #05080b 0 32%,
-    #2a333a 37% 52%,
-    #b9c1c5 55% 68%,
-    #5d686f 71% 100%
-  );
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.8),
-    0 1px 0 rgba(255, 255, 255, 0.25);
-}
-
-.jack em {
-  font-size: 4.9px;
-  font-style: normal;
-  letter-spacing: 0.18em;
-  opacity: 0.8;
-}
-
-.footer-balance {
-  display: block;
-}
-
-/* ------------------------------------------------------------------ */
 /* Accessibility and motion                                            */
 /* ------------------------------------------------------------------ */
 
@@ -1579,7 +1720,8 @@ onBeforeUnmount(() => {
   .door-glare,
   .bay-hint,
   .label-progress > i,
-  .reel-pack {
+  .reel-pack,
+  .pilot {
     transition: none;
   }
 }

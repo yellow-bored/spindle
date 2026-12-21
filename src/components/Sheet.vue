@@ -81,11 +81,7 @@ function closeFromScrim(event: PointerEvent): void {
   justify-content: flex-end;
   align-items: stretch;
   padding: 26px 28px;
-  background:
-    linear-gradient(90deg, rgba(5, 4, 3, 0.26), rgba(5, 4, 3, 0.54)),
-    rgba(5, 4, 3, 0.18);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  background: #15120f;
   overflow-y: auto;
 }
 
@@ -104,10 +100,7 @@ function closeFromScrim(event: PointerEvent): void {
     url('/textures/paper.png') center / cover,
     #e7dac2;
   border: 1px solid rgba(45, 29, 17, 0.32);
-  box-shadow:
-    0 38px 80px rgba(0, 0, 0, 0.52),
-    0 8px 18px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 1px rgba(255, 250, 238, 0.3);
+  box-shadow: none;
 }
 
 .sheet-card.size-sm {

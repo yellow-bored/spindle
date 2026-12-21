@@ -54,7 +54,7 @@ const settings = reactive<Settings>({
 const releases = ref<Release[]>([]);
 const booting = ref(true);
 const bootError = ref('');
-const version = ref('0.2.0');
+const version = ref('0.3.0');
 const activePanel = ref<PanelKind>(null);
 const releasePanelId = ref<string | null>(null);
 
@@ -113,7 +113,10 @@ const dropActive = computed(
 const layoutMode = computed<PetWindowMode>(() =>
   activePanel.value ? 'workspace' : shelfVisible.value ? 'shelf' : 'pet',
 );
-const deckKey = computed(() => `${activeSkin.value.id}:${loadedReleaseId.value ?? 'empty'}`);
+// Key only by hardware identity. Keying on the loaded release remounted the
+// deck at the exact moment its door opened, skipping the hinge animation and
+// making the whole machine pop. Skin-local state follows model changes itself.
+const deckKey = computed(() => activeSkin.value.id);
 
 let settingsSaveTimer: number | null = null;
 let settingsSaveSeq = 0;
@@ -130,9 +133,10 @@ function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings 
   const base = DEFAULT_SETTINGS;
   const input = raw ?? {};
   const familyIds: FormFamily[] = ['cassette', 'cd', 'vinyl'];
+  const visibleFamilies: FormFamily[] = ['cassette', 'cd'];
   const storedSkins: Partial<Record<FormFamily, string>> = input.skinByFamily ?? {};
   const requestedActive =
-    input.activeFamily && familyIds.includes(input.activeFamily)
+    input.activeFamily && visibleFamilies.includes(input.activeFamily)
       ? input.activeFamily
       : base.activeFamily;
   const legacyActive =
@@ -282,25 +286,32 @@ function stopShelfCursorPoll(): void {
 
 function startShelfCursorPoll(): void {
   if (shelfCursorTimer !== null) return;
-  // Transparent WebView2 windows on Windows do not always deliver pointerleave
-  // when the OS cursor exits the window. Poll the real cursor as a fallback so
-  // the shelf (and its 720×260 window footprint) can never get stuck open.
+  // The visible window is shaped with a Win32 region. WebView2 does not always
+  // deliver pointerenter/pointerleave when the OS cursor crosses those region
+  // edges, so drive both hover-in and hover-out from the real cursor position.
   shelfCursorTimer = window.setInterval(async () => {
-    if (!shelfVisible.value || activePanel.value || drag.value?.active) return;
+    if (booting.value || activePanel.value || drag.value?.active) return;
     try {
-      const inside = await bridge.isCursorInsideWindow();
-      if (
-        !inside &&
-        shelfVisible.value &&
-        !activePanel.value &&
-        !drag.value?.active
-      ) {
-        shelfVisible.value = false;
+      if (shelfVisible.value) {
+        const inside = await bridge.isCursorInsideWindow('shelf');
+        if (inside) {
+          clearShelfCloseTimer();
+        } else {
+          scheduleShelfClose();
+        }
+      } else {
+        const inside = await bridge.isCursorInsideWindow('pet');
+        if (inside) {
+          clearShelfCloseTimer();
+          armShelfOpen();
+        } else {
+          clearShelfOpenTimer();
+        }
       }
     } catch {
-      // pointerleave remains the primary path; polling is only a safety net.
+      // pointerenter/leave remain the primary path; polling is a safety net.
     }
-  }, 280);
+  }, 220);
 }
 
 function openShelf(): void {
@@ -314,21 +325,22 @@ function closeShelf(): void {
   if (!activePanel.value) shelfVisible.value = false;
 }
 
-function scheduleShelfClose(): void {
-  if (shelfCloseTimer !== null) window.clearTimeout(shelfCloseTimer);
-  shelfCloseTimer = window.setTimeout(() => {
-    shelfCloseTimer = null;
-    if (!activePanel.value && !drag.value?.active) shelfVisible.value = false;
-  }, 300);
+function clearShelfOpenTimer(): void {
+  if (shelfOpenTimer !== null) {
+    window.clearTimeout(shelfOpenTimer);
+    shelfOpenTimer = null;
+  }
 }
 
-function onPetEnter(): void {
+function clearShelfCloseTimer(): void {
   if (shelfCloseTimer !== null) {
     window.clearTimeout(shelfCloseTimer);
     shelfCloseTimer = null;
   }
-  if (activePanel.value || shelfVisible.value) return;
-  if (shelfOpenTimer !== null) window.clearTimeout(shelfOpenTimer);
+}
+
+function armShelfOpen(): void {
+  if (activePanel.value || shelfVisible.value || shelfOpenTimer !== null) return;
   shelfOpenTimer = window.setTimeout(() => {
     shelfOpenTimer = null;
     if (!activePanel.value && !shelfVisible.value && !drag.value?.active) {
@@ -337,11 +349,21 @@ function onPetEnter(): void {
   }, 480);
 }
 
+function scheduleShelfClose(): void {
+  if (shelfCloseTimer !== null) return;
+  shelfCloseTimer = window.setTimeout(() => {
+    shelfCloseTimer = null;
+    if (!activePanel.value && !drag.value?.active) shelfVisible.value = false;
+  }, 300);
+}
+
+function onPetEnter(): void {
+  clearShelfCloseTimer();
+  armShelfOpen();
+}
+
 function onPetLeave(): void {
-  if (shelfOpenTimer !== null) {
-    window.clearTimeout(shelfOpenTimer);
-    shelfOpenTimer = null;
-  }
+  clearShelfOpenTimer();
   if (!shelfVisible.value || activePanel.value) return;
   if (drag.value?.active) return;
   scheduleShelfClose();
@@ -892,10 +914,7 @@ function syncMotor(): void {
 
 watch(layoutMode, (mode) => requestWindowMode(mode), { immediate: true });
 
-watch(shelfVisible, (visible) => {
-  if (visible && !activePanel.value) startShelfCursorPoll();
-  else stopShelfCursorPoll();
-});
+
 
 watch(
   () => settings.volume,
@@ -964,6 +983,7 @@ onMounted(() => {
       showToast(engineState.error || '音频暂时无法读取。', 'error');
     }
   });
+  startShelfCursorPoll();
   void bootstrap();
 });
 
@@ -1137,7 +1157,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="toast-stack" aria-live="polite" aria-atomic="false">
+        <div class="toast-stack" :class="`stack-${layoutMode}`" aria-live="polite" aria-atomic="false">
           <TransitionGroup name="toast">
             <div
               v-for="toast in toasts"
@@ -1168,27 +1188,26 @@ onBeforeUnmount(() => {
 .pet-shell {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.layout-shelf .pet-shell {
-  gap: 20px;
-  padding: 10px;
-}
-
+/* The outer window is a fixed 760×660; only the region set by Rust is
+   visible/interactive. The deck never moves when the shelf opens. */
 .shelf-wrap {
+  position: absolute;
+  left: 344px;
+  top: 10px;
+  z-index: 2;
   width: 280px;
   height: 240px;
-  flex: none;
 }
 
 .deck-stage {
-  position: relative;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
   width: 400px;
   height: 240px;
-  flex: none;
 }
 
 .deck-stage.is-drop-armed::after {
@@ -1204,7 +1223,10 @@ onBeforeUnmount(() => {
 .pet-boot,
 .pet-boot-error {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
+  width: 400px;
+  height: 240px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1311,6 +1333,14 @@ onBeforeUnmount(() => {
   gap: 6px;
   max-width: calc(100vw - 20px);
   pointer-events: none;
+}
+
+.toast-stack.stack-pet {
+  bottom: calc(100vh - 230px);
+}
+
+.toast-stack.stack-shelf {
+  bottom: calc(100vh - 260px);
 }
 
 .toast {

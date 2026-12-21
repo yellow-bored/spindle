@@ -1,109 +1,88 @@
-# v0.2 验收记录
+# v0.3.0 验收记录
 
-- 验收日期：2026-12-22
-- 平台：Windows 11 x64，屏幕 2560×1600 @150%，WebView2
-- 工具：Node 24.21.0、pnpm 11.28.5、Rust 1.100.1、Tauri 2.13.1
-- 主窗口实际尺寸：400×240 CSS（150% 缩放下 600×360 物理像素）
-- 用户曲库：两条真实 Release（BV1YC4y1u7wN / BV1WN4y1h7kN）保留，验收中没有新增或删除条目。
+日期：2026-12-22（Asia/Shanghai）。机型：Windows x64，2560×1600 物理屏，Windows 显示缩放 150%。
 
-## 构建产物
+## 交付物
 
-```text
-D:\Music\spindle\releases\Spindle-0.2.0-win-x64\Spindle.exe
-大小   21,477,888 bytes
-SHA256 5BA6C5C998D11CAC0AF81FEF094BA22FC1D5F890578EEF6DD6A7212D0DE815C2
-```
-
-构建命令：`pnpm tauri build --no-bundle`。
-自动化测试时通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` 连接 WebView2；交付的 exe 默认不开启调试端口，打包后已用正常参数重启验证。
+- `releases/Spindle-0.3.0-win-x64/Spindle.exe`
+  - 大小：21,568,512 bytes
+  - SHA-256：`B0009C2D436DEA996D55FDDC7676376B1A70009EC72F9EBF6691C47ED5182CA8`
+- 便携目录含 README、第三方说明、docs（含本验收记录、参考机型档案、截图）与字体许可。
+- 版本号：`0.3.0`（`package.json` / `Cargo.toml` / `tauri.conf.json` 一致）。
 
 ## 自动化检查
 
-| 检查 | 结果 |
+| 命令 | 结果 |
 | --- | --- |
-| `pnpm typecheck` | 通过（0 错误） |
-| `pnpm test` | 通过（2 个时间轴测试） |
-| `cargo test` | 通过（8 个测试，1 个联网 live_probe 默认 ignored） |
-| `cargo test live_probe -- --ignored` | 通过；真实 B 站视频元数据与音频流在约 0.79s 内解析 |
-| `pnpm build` | 通过；前端产物缩小为约 186.6 kB JS + 99.3 kB CSS（旧机型退役后） |
-| `pnpm tauri build --no-bundle` | 通过；release exe 已生成 |
+| `pnpm typecheck` | exit 0，无类型错误 |
+| `pnpm test` | 2 passed（`src/core/timeline.test.ts`） |
+| `cargo test` | 8 passed，1 ignored（需真实 B 站接口的 live probe，按惯例不跑）；编译 warning 无阻断 |
+| `pnpm tauri build --no-bundle` | 成功，产出 `src-tauri/target/release/spindle.exe` |
 
-## v0.2 桌面形态验收
+## 窗口与“不刷新”
 
-### 尺寸与隐藏
+- 发布版真实窗口：外层 1140×990 物理像素（760×660 CSS，DPI 144）；页面 `innerWidth/innerHeight = 760/660`。
+- 区域：`pet` 400×240、`shelf` 660×270、`workspace` 760×660；开发版上 `WindowFromPoint` 验证：`pet` 区域内的点命中 Spindle，区域外（但位于外壳窗口矩形内）的点命中其它窗口，说明透明区不挡鼠标。
+- 真实光标测试（发布版）：
+  - 唱片架从“显示”到“隐藏”再“显示”，外层窗口 rect 始终为 `1145,140 / 1140×990`，**没有改变大小**。
+  - 页面 marker、Deck DOM marker 在架构收起/展开前后保持同一对象；导航类型仍为原页面，没有 reload。
+  - 悬停收起后再次进入机器区域，唱片架重新展开（连续光标轮询修复了 Windows region 边界漏掉 pointerenter 的情况）。
+- 播放中收起/展开唱片架（发布版 CD）：
+  - 音频元素 `paused:false`，`currentTime` 依次为 17.58s → 20.88s → 24.07s（未停止、未重置）。
+  - Deck DOM marker 未变化；外壳窗口尺寸未变化。
 
-- 启动后为 400×240，`layout-pet`；`compact-shelf` 不在 DOM 中。顶部没有旧 TopBar，也没有常驻按钮。
-- 唱片架 720×260：左 280px 为紧凑架子，右 400×240 为机器；窗口右边缘与顶部保持锚点。
-- 服务面板 760×660：导入、调校、制作台、曲目卡片；关闭后回到 720×260（鼠标仍在机器上时）或 400×240（鼠标已离开时）。
-- 用**真实鼠标**做悬停测试：进入 400×240 窗口后约 0.5s 展开为 720×260，移到窗口外后收回 400×240；在 Dev 版和最终 release exe 上都通过。
-- 透明窗口不派发 pointerleave 的情况由主进程真实光标轮询兜底；开发中验证了光标离开后窗口自动缩回。
-- 点击机器机身（非按钮处）会立即展开唱片架；点击物理键或舱门不会误触发。
-- 唱片架打开时，可拖动顶栏握把移动窗口；该手势的实体指针往返未做自动化（见“未自动化的环节”）。
+## 唱片架与形式
 
-### 磁带流程（浏览器 mock + 真实 Tauri release）
+- 唱片架可见时位于机器右侧（机器 0..400 舞台，唱片架 `left:344px`，整体区域 660×270）。机器主体不移动。
+- 顶栏只有 `TAPE` / `CD` 两种模式循环；设置里形式卡片也仅 `Cassette`、`CD` 两张，数量=2。
+- 黑胶入口已从 `FAMILIES` 与 UI 移除；`classic-turntable` 文件与注册项保留，旧 `activeFamily: vinyl` 启动时会回退到 cassette。
+- 唱片架按钮只在展开时出现；常态无顶栏、无固定工具条。悬停/点击机身、开舱门/碟盖仍能展开唱片架。
 
-1. 初始：带舱关闭，无磁带，`播放 / Play` 可用但无媒体。
-2. 点击带舱门或 EJECT → 带舱打开，唱片架出现。
-3. 把磁带从架子拖进带舱 → 文字为“已暂停，曲目 1 / 1”，没有开始播放（no auto-play）；`播放 / Play` 此时禁用。
-4. 合上带舱门 → PLAY 可用；按 PLAY → “正在播放”，PLAY 样式变为暂停。
-5. 播放中打开带舱 → 当前磁带被取下，唱片架出现，机器回到待机。
-6. 实际 B 站音频：最终 release 中播放 Abbey Road，经本地代理返回 `206 Partial Content`、`audio/mp4`，Range `bytes 0-83503584/83503585`。
+## 设置页与参考机型
 
-### CD 流程
+- 中文字体/布局下，调校面板（第 04 节“参考机型”）滚动可见：
+  - TPS-L2（1979）与 D-50（1984）两张档案卡；
+  - 文本列出双耳机插孔、HOTLINE、约 590g、铝/工程塑料、大圆掀盖等历史要点，并注明与 Sony 无关联、设备无 Logo。
+- 异常阴影修复验证：
+  - `.sheet-card` 计算样式 `box-shadow: none`；
+  - `.sheet-scrim` 计算背景为纯色 `rgb(21, 18, 15)`，`background-image: none`；
+  - 真实窗口截图（OS CopyFromScreen）确认卡片外缘无暗晕/大投影。
+- 版本戳为 `V0.3.0`。
+- 历史来源与完整说明：`docs/MODEL_HISTORY.md`。
 
-1. 从唱片架把形式切到 CD；旧磁带/唱片被取下，CD 机回到空舱。
-2. 点击圆盖或 OPEN → 上翻盖打开，唱片架仍在。
-3. 拖入 CD → 显示曲目与时长，仍为暂停；合盖后按 PLAY/PAUSE → 播放并显示 LCD 的 PLAY 状态。
-4. 最终 release 中 CD 播放同样经本地代理取流（206，audio/mp4）。
-5. 换形式或关闭窗口时仍按主流程处理。
+## 经典硬件
 
-### 黑胶流程
+- Classic Cassette：约 230×224，TPS-L2 参考；蓝银分色、顶面双耳机孔与 `PHONES / AUTO SHUT-OFF`、橙色 HOTLINE、侧置 REW/PLAY/FF/STOP/EJECT、左铰链茶色舱门。设备本体无 Sony/Walkman/SPINDLE 字标。
+- Classic CD：约 252×230，D-50 参考；深色方形机身、172px 圆形大掀盖、弹簧夹臂、单色 LCD、OPEN 三角键与四键。设备本体无 Sony/Discman/SPINDLE 字标。
+- 开盖/开门截图与几何检查：
+  - CD 掀盖后 `lid` 投影仍在外壳可见区内，无遮挡/裁切；显示 `INSERT DISC` 与夹臂。
+  - 磁带带舱打开时门体向左展开，仍在 400×240 舞台内。
+- `deckKey` 只依赖 skin id；载入/取出 Release 不再重新挂载 Deck，避免打开已装带机器时跳过铰链动画。
 
-1. 切到 VINYL；唱片从唱片架拖到转盘，唱臂停在臂架，唱盘不转。
-2. 拖动唱臂到有效沟槽后松手 → `machine is-playing`，唱针落下、盘面旋转；此次验证了 25%、30% 落的相对唱针位置与播放启动。
-3. 抬起唱臂 → 暂停；把唱臂松开在唱片外或臂架 → 不发送落针，回到臂架。
-4. 唱片架顶栏出现“取下唱片”按钮；按下可清空转盘和唱臂。
-5. 唱针进度映射：外圈 0、内圈 1；最终 release 中落针后播放正常。
+## 真实音频播放（发布版）
 
-### 服务面板
+| 形式 | Release | 结果 |
+| --- | --- | --- |
+| 磁带（Abbey Road） | 开舱 → 拖入 → 合舱 → PLAY | 状态“正在播放”，音频 `paused:false`，duration 2849.7s，currentTime 0.45s → 2.1s；来源为本地回环代理 `127.0.0.1:<port>/audio/...` |
+| CD（Revolver） | 切到 CD → 开盖 → 拖入 → 合盖 → PLAY/PAUSE | 状态 PLAY，音频 `paused:false`，duration 2086s，currentTime 0.47s → 1.98s；来源为本地代理 |
 
-- 点击唱片架顶栏 `导入 (+ )`：窗口变为 760×660，Sheet 标题“导入唱片”；关闭后回到唱片架。最终 release 验证。
-- 点击唱片架物件：窗口变为 760×660，Sheet 标题“唱片制作台”；关闭后回架。最终 release 验证。
-- 调校面板（Dev 版验证）：760×660 下卡片 610×608 能完整显示，滚动后再关闭；播放形式与机型换为 Classic 三台，声音/桌面/退出区可操作。
-- 曲目卡片在加载唱片后从唱片架顶栏曲目按钮进入；无媒体时按钮禁用。
+- 两次播放期间浏览器控制台 error 列表为空。
+- 播放 20 秒以上后再收起/展开唱片架，音频继续推进（见上）。
+- 录音/人耳逐帧听感未在本轮自动化中复核；音频是否出声以 `HTMLAudioElement.paused/currentTime`、页面状态和代理请求为准。
+- 用户原有 2 个 Release 未改动；QA 未向用户曲库导入测试数据。测试过程只读取既有 Release。
 
-## 数据迁移与保护
+## 参考与素材
 
-- 验收前已备份原用户数据：`D:\Music\backups\before-v02-20261222-000959\com.spindle.desktop`。
-- v0.1 的旧机型 ID  (`k7-field` / `k7-pocket` / `k7-studio` / `cd-discman` / `lp-turntable`) 不再是有效 ID；启动后迁移为：
-  - cassette → `classic-cassette`
-  - cd → `classic-cd`
-  - vinyl → `classic-turntable`
-- 由于旧机型全部退役，迁移把活动形式默认回到 cassette；`autoPlayOnDrop` 强制为 false。
-- 验收结束后：两条 Release 保留，`activeFamily: cassette`，三套皮肤均为 classic，Volume 0.8、音质 highest、alwaysOnTop true、uiSounds true。
-- 旧版安装包与备份仍在 `D:\Music\releases` / `D:\Music\backups`；Git 标签 `v0.1.0` 保留旧源码与自创机型。
+- 截图全部重新生成：`cassette.jpg`、`cassette-open.jpg`、`shelf.jpg`、`cd.jpg`、`settings-history.jpg`；旧 `vinyl.jpg` 已删除。
+- 参考照片由用户提供，放在工作区外 `D:\Music\reference\sony-classic\`，不随包分发。
+- 设置页历史模型来源见 `docs/MODEL_HISTORY.md`。
 
-## 未自动化的环节
+## 尚未覆盖 / 已知取舍
 
-- 托盘图标的实体右键菜单点击、托盘显示/穿透/退出。
-- 拖顶栏握把的原生窗口拖动手势（Rust `start_drag` 未改；使用 Tauri 原生拖动）。
-- 实体鼠标逐像素穿透测试；`Ctrl+Alt+L` 与托盘菜单仍继承 v0.1 的实测结果，v0.2 未改动相关代码。
-- v0.2 中没有再导入新 BV 或删除真实曲库条目；`bilibili.rs` 未改，联网 live_probe 通过；v0.1 的导入/重复导入验证仍在。
-- 服务卡的编辑操作（改名、增删曲目）在 v0.2 未重新逐项走查；相关事件入口保留，仅移除了绕过开舱流程的“装到机器上”按钮。
-- 长视频内按章节切曲、搜索、登录、离线、歌词不在范围。
-
-## 手动验收建议
-
-1. 启动 `Spindle.exe`，确认窗口约为 400×240、无顶栏；把鼠标移上去，唱片架展开；移开后收起。
-2. 点击带舱门，拖一盘磁带到打开的带舱里：应停在“已暂停”；合上带舱门再按 PLAY。
-3. 播放中按 EJECT/点舱门：当前磁带被取下，PLAY 失效。
-4. 切到 CD，重复“开盖 → 放入 → 合盖 → PLAY”。
-5. 切到 VINYL，放入唱片，拖动唱臂落针；抬起暂停；用唱片架上的弹出按钮取下唱片。
-6. 打开唱片架顶栏的曲目/调校/导入；确认关闭后回到桌宠窗口。
-7. 调校 → 锁定鼠标穿透，按 `Ctrl+Alt+L` 恢复；关闭窗口应只收进托盘。
-8. 若需要只用磁带/CD：等下一版移除黑胶切换（当前保留黑胶是为了可移动唱针需求）。
-
-## 验收结论
-
-- 用户要求的三项主体改动已通过：小窗口与隐藏唱片架/按钮、经典磁带/CD 造型、完整开舱/放带/关舱/播放仪式与黑胶可拖唱针。
-- 已知取舍：黑胶作为第三种形式保留；换形式会取下当前唱片；服务卡片仍是旧风格。
+1. 托盘右键菜单、窗口拖动握把的实体自动化未做；拖拽/点击用 Playwright 注入，悬停用 DPI-aware 真实光标。
+2. 鼠标穿透（`Ctrl+Alt+L`）本轮未做发布版回归；代码路径保留，且区域轮询已加“穿透状态不弹出唱片架”的保护。
+3. 跨 DPI 显示器移动、显示器拔插后没有重算窗口区域。
+4. NSIS 安装器未生成，当前交付便携 exe；仅验证 Windows x64。
+5. 黑胶实现保留源码但不进入 UI；如恢复需同步加回形式入口与窗口/唱片架布局检查。
+6. 服务卡片仍为 v0.1 纸质风格，未在本轮改成经典硬件语言。
+7. 换形式会停止并取下当前唱片；这是保留的仪式取舍。
