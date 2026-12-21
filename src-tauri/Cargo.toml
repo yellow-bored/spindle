@@ -1,0 +1,30 @@
+[package]
+name = "spindle"
+version = "0.1.0"
+description = "Spindle — a desktop phonograph for Bilibili releases"
+authors = ["Spindle"]
+edition = "2021"
+
+[lib]
+name = "spindle_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = "0.8"
+md5 = "0.8"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-window-state = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs"] }
+uuid = { version = "1", features = ["v4"] }
+
+[features]
+# This feature is used for production builds or when a dev server is not running.
+custom-protocol = ["tauri/custom-protocol"]

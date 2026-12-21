@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+*.local
+.DS_Store
+Thumbs.db
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/capabilities/*.json.bak
+.playwright/
+.qa/
+releases/
+*.zip
+*.log

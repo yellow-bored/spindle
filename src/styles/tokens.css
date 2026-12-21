@@ -1,0 +1,124 @@
+:root {
+  --ink: #15110e;
+  --ink-soft: #211813;
+  --ink-raised: #2c2119;
+  --cream: #f2e7d5;
+  --cream-strong: #fff9ed;
+  --cream-dim: #d7c5a4;
+  --paper: #e9ddc7;
+  --paper-deep: #cdbb9d;
+  --orange: #e65b33;
+  --orange-deep: #b23d1d;
+  --orange-glow: #ff9a69;
+  --brass: #b99a5e;
+  --brass-bright: #ecd39a;
+  --silver: #b9b6ad;
+  --steel: #7c7d79;
+  --blue: #466f8f;
+  --blue-deep: #1f3548;
+  --teal: #3f7a72;
+  --wine: #6e2e2e;
+  --success: #6fa37b;
+  --danger: #d5563f;
+
+  --font-display: 'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'DM Sans Variable', 'DM Sans', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Consolas', 'Courier New', monospace;
+  --font-hand: 'Caveat', 'Segoe Script', 'Comic Sans MS', cursive;
+
+  --shadow-deep: 0 34px 70px rgba(0, 0, 0, 0.45), 0 8px 18px rgba(0, 0, 0, 0.32);
+  --shadow-soft: 0 16px 34px rgba(0, 0, 0, 0.28), 0 3px 8px rgba(0, 0, 0, 0.22);
+  --shadow-desk: drop-shadow(0 28px 26px rgba(0, 0, 0, 0.35));
+  --radius-s: 8px;
+  --radius-m: 16px;
+  --radius-l: 28px;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+html {
+  color-scheme: dark;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  overflow: hidden;
+  color: var(--cream);
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--orange-glow);
+  outline-offset: 3px;
+}
+
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+::selection {
+  background: var(--orange);
+  color: var(--cream-strong);
+}
+
+@keyframes spindle-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spindle-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes spindle-light-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
