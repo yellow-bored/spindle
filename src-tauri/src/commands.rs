@@ -301,11 +301,20 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-fn pet_window_mode_size(mode: &str) -> Result<(f64, f64), String> {
+/// The visible/interactive rectangle for each mode, in CSS pixels relative to
+/// the fixed 760×660 outer window: (left, top, width, height).
+///
+/// The pet and shelf rectangles deliberately trim the empty left/right stage.
+/// `left = 88` is the minimum that still contains the CD body (x=95),
+/// the opened cassette lid (x≈105) and their shadows; the pet right edge
+/// covers the cassette side keys / drop outline (x≈318) without the old
+/// 400-wide stage blank. The shelf right edge keeps the panel (344..624) plus
+/// its soft shadow. Y bounds are unchanged.
+fn pet_window_mode_rect(mode: &str) -> Result<(f64, f64, f64, f64), String> {
     match mode {
-        "pet" => Ok((400.0, 240.0)),
-        "shelf" => Ok((660.0, 270.0)),
-        "workspace" => Ok((760.0, 660.0)),
+        "pet" => Ok((88.0, 0.0, 236.0, 240.0)),
+        "shelf" => Ok((88.0, 0.0, 560.0, 270.0)),
+        "workspace" => Ok((0.0, 0.0, 760.0, 660.0)),
         other => Err(format!("未知的窗口模式：{other}")),
     }
 }
@@ -313,21 +322,25 @@ fn pet_window_mode_size(mode: &str) -> Result<(f64, f64), String> {
 #[cfg(windows)]
 fn apply_window_region(
     window: &tauri::WebviewWindow,
+    left: f64,
+    top: f64,
     width: f64,
     height: f64,
 ) -> Result<(), String> {
     use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let physical_width = (width * scale).round().max(1.0) as i32;
-    let physical_height = (height * scale).round().max(1.0) as i32;
+    let physical_left = (left * scale).round() as i32;
+    let physical_top = (top * scale).round() as i32;
+    let physical_right = ((left + width) * scale).round().max(physical_left as f64 + 1.0) as i32;
+    let physical_bottom = ((top + height) * scale).round().max(physical_top as f64 + 1.0) as i32;
     let hwnd = window.hwnd().map_err(|error| error.to_string())?;
     let region = unsafe {
         CreateRectRgn(
-            0,
-            0,
-            physical_width,
-            physical_height,
+            physical_left,
+            physical_top,
+            physical_right,
+            physical_bottom,
         )
     };
     if region.is_invalid() {
@@ -343,6 +356,8 @@ fn apply_window_region(
 #[cfg(not(windows))]
 fn apply_window_region(
     _window: &tauri::WebviewWindow,
+    _left: f64,
+    _top: f64,
     _width: f64,
     _height: f64,
 ) -> Result<(), String> {
@@ -351,13 +366,15 @@ fn apply_window_region(
 
 /// The outer window is a fixed 760×660. The current mode is exposed by a
 /// rectangular window region, so the WebView never resizes (and never flashes /
-/// refreshes) when the shelf or a service workspace appears.
+/// refreshes) when the shelf or a service workspace appears. Pet/shelf regions
+/// are horizontally inset to the actual hardware/shelf instead of exposing the
+/// empty left and right stage as clickable area.
 pub(crate) fn apply_pet_window_mode(
     window: &tauri::WebviewWindow,
     mode: &str,
 ) -> Result<(), String> {
-    let (width, height) = pet_window_mode_size(mode)?;
-    apply_window_region(window, width, height)
+    let (left, top, width, height) = pet_window_mode_rect(mode)?;
+    apply_window_region(window, left, top, width, height)
 }
 
 #[tauri::command]
@@ -378,7 +395,7 @@ pub fn is_cursor_inside_window(
     app: AppHandle,
     request: PetWindowModeArgs,
 ) -> Result<bool, String> {
-    let (width, height) = pet_window_mode_size(&request.mode)?;
+    let (left, top, width, height) = pet_window_mode_rect(&request.mode)?;
     if app
         .state::<AppState>()
         .click_through
@@ -397,12 +414,11 @@ pub fn is_cursor_inside_window(
     let cursor = window.cursor_position().map_err(|error| error.to_string())?;
     let position = window.outer_position().map_err(|error| error.to_string())?;
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let max_x = position.x as f64 + width * scale;
-    let max_y = position.y as f64 + height * scale;
-    Ok(cursor.x >= position.x as f64
-        && cursor.x <= max_x
-        && cursor.y >= position.y as f64
-        && cursor.y <= max_y)
+    let min_x = position.x as f64 + left * scale;
+    let max_x = min_x + width * scale;
+    let min_y = position.y as f64 + top * scale;
+    let max_y = min_y + height * scale;
+    Ok(cursor.x >= min_x && cursor.x <= max_x && cursor.y >= min_y && cursor.y <= max_y)
 }
 
 #[tauri::command]

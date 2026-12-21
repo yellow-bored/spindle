@@ -60,7 +60,7 @@ const settings = reactive<Settings>({
 const releases = ref<Release[]>([]);
 const booting = ref(true);
 const bootError = ref('');
-const version = ref('0.4.1');
+const version = ref('0.4.2');
 const activePanel = ref<PanelKind>(null);
 const releasePanelId = ref<string | null>(null);
 
@@ -1331,9 +1331,9 @@ onBeforeUnmount(() => {
 .pet-boot,
 .pet-boot-error {
   position: absolute;
-  left: 0;
+  left: 88px;
   top: 0;
-  width: 400px;
+  width: 236px;
   height: 240px;
   display: flex;
   flex-direction: column;
@@ -1364,7 +1364,9 @@ onBeforeUnmount(() => {
 }
 
 .pet-error-card {
-  width: 330px;
+  width: 100%;
+  max-width: 330px;
+  box-sizing: border-box;
   padding: 18px 20px 16px;
   color: #332317;
   border: 1px solid rgba(65, 42, 23, 0.34);
@@ -1443,11 +1445,18 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+/* Pet/shelf regions start at x=88 and end at x=324/648, so keep toasts inside
+   the visible region instead of the old left:10px gutter. Workspace stays at
+   the base left:10px. */
 .toast-stack.stack-pet {
+  left: 96px;
+  max-width: 220px;
   bottom: calc(100vh - 230px);
 }
 
 .toast-stack.stack-shelf {
+  left: 96px;
+  max-width: 540px;
   bottom: calc(100vh - 260px);
 }
 
@@ -1466,6 +1475,11 @@ onBeforeUnmount(() => {
   line-height: 1.45;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.toast-stack.stack-pet .toast,
+.toast-stack.stack-shelf .toast {
+  max-width: 100%;
 }
 
 .toast-dot {

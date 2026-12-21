@@ -1,6 +1,6 @@
 [package]
 name = "spindle"
-version = "0.4.1"
+version = "0.4.2"
 description = "Spindle — a tiny classic Walkman and D-50 style desktop player for Bilibili releases"
 authors = ["Spindle"]
 edition = "2021"
